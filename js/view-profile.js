@@ -32,7 +32,7 @@ export async function profileView() {
     <div class="row-btns"><button class="btn quiet" data-act="exportData">Exportar JSON</button><button class="btn quiet" data-act="importData">Importar JSON</button></div>
     <input type="file" id="import-file" data-change="importFile" accept="application/json,.json" hidden>
     <button class="btn danger block" data-act="askClear">Limpar todos os dados</button></section>
-  <section class="section small muted"><p>Alimentos: TACO, 4ª edição (NEPA/Unicamp), Open Food Facts (ODbL) e USDA FoodData Central. Exercícios: Free Exercise DB (domínio público) e wger (CC BY-SA).</p></section>`;
+  <section class="section small muted"><p>Alimentos: TACO, 4ª edição (NEPA/Unicamp), com medidas caseiras do IBGE (POF), Open Food Facts (ODbL) e USDA FoodData Central. Exercícios: Free Exercise DB (domínio público) e wger (CC BY-SA).</p></section>`;
 }
 
 const readForm = (d) => {

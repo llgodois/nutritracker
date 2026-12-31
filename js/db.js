@@ -4,7 +4,8 @@ db.version(1).stores({
   foods: 'key, usedAt, barcode', exercises: 'id, usedAt',
 });
 db.version(2).stores({ templates: 'id' });
-const TABLES = ['meals', 'weights', 'workouts', 'water', 'foods', 'exercises', 'templates'];
+db.version(3).stores({ recipes: 'id, usedAt', measures: 'date' });
+const TABLES = ['meals', 'weights', 'workouts', 'water', 'foods', 'exercises', 'templates', 'recipes', 'measures'];
 
 const DEFAULTS = {
   profile: {
@@ -16,6 +17,7 @@ const DEFAULTS = {
   currentWeight: null,
   draft: null,
   draftTemplate: null,
+  draftRecipe: null,
 };
 const PREFIX = 'nutritracker:';
 export function load(key) {
@@ -76,6 +78,9 @@ const VALID = {
   templates: (r) => isStr(r.id) && isStr(r.name) && ['musculacao', 'cardio', 'funcional', 'outro'].includes(r.type)
     && Array.isArray(r.exercises) && r.exercises.every((e) => isStr(e?.name) && Array.isArray(e.sets)
       && e.sets.every((s) => (s?.reps === null || isNum(s?.reps)) && isNum(s?.weight_kg))),
+  recipes: (r) => isStr(r.id) && isStr(r.name) && isNum(r.portions) && r.portions > 0 && Array.isArray(r.items) && r.items.length > 0
+    && r.items.every((i) => isStr(i?.name) && isNum(i.grams) && macros(i)),
+  measures: (r) => isDate(r.date) && Object.entries(r).every(([k, v]) => k === 'date' || isNum(v)),
   water: (r) => isDate(r.date) && isNum(r.ml),
   foods: (r) => isStr(r.key) && isStr(r.name) && macros(r),
   exercises: (r) => isStr(r.id) && isStr(r.name),
@@ -98,6 +103,7 @@ export async function importAll(data) {
   for (const k of ['profile', 'settings', 'fasting']) if (data[k]) save(k, data[k]);
   save('draft', null);
   save('draftTemplate', null);
+  save('draftRecipe', null);
   await syncCurrentWeight();
 }
 

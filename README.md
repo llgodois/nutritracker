@@ -23,7 +23,7 @@ Para instalar no celular o app precisa estar em HTTPS, por exemplo no GitHub Pag
 | `js/view-*.js` | Uma tela por arquivo |
 | `js/ui.js`, `js/charts.js` | HTML com escape, painel, avisos, gráficos |
 | `sw.js` | Uso offline. Ao criar um arquivo novo, inclua-o na lista `SHELL` |
-| `data/taco.json` | Gerado por `tools/build-taco.py` a partir da planilha oficial. Ficam de fora 5 itens sem valores completos |
+| `data/taco.json` | Gerado por `tools/build-taco.py` a partir da planilha oficial, com medidas caseiras da POF/IBGE ligadas por `tools/medidas.json`. Ficam de fora 5 itens sem valores completos |
 | `data/exercises.json` | Gerado por `npm run build:exercises`; nomes em português em `tools/nomes-pt.json` |
 
 ## Dados e licenças

@@ -3,6 +3,7 @@ import { today } from './calc.js';
 import { html, icon, closeSheet, toast, runUndo, enableSwipe } from './ui.js';
 import { destroyCharts } from './charts.js';
 import * as food from './view-food.js';
+import * as recipes from './view-recipes.js';
 import * as weight from './view-weight.js';
 import * as workout from './view-workout.js';
 import * as profile from './view-profile.js';
@@ -31,7 +32,7 @@ export async function render() {
 }
 
 async function deleteItem({ kind, id }) {
-  const table = { meals: db.meals, weights: db.weights, workouts: db.workouts, templates: db.templates }[kind];
+  const table = { meals: db.meals, weights: db.weights, workouts: db.workouts, templates: db.templates, recipes: db.recipes, measures: db.measures }[kind];
   const row = await table.get(id);
   if (!row) return;
   await table.delete(id);
@@ -42,9 +43,9 @@ async function deleteItem({ kind, id }) {
 
 const actions = {
   closeSheet, undo: runUndo, deleteItem: (el) => deleteItem(el.dataset),
-  ...food.actions, ...weight.actions, ...workout.actions, ...profile.actions,
+  ...food.actions, ...recipes.actions, ...weight.actions, ...workout.actions, ...profile.actions,
 };
-const forms = { ...food.forms, ...weight.forms, ...workout.forms, ...profile.forms };
+const forms = { ...food.forms, ...recipes.forms, ...weight.forms, ...workout.forms, ...profile.forms };
 const changes = {
   ...profile.changes,
   pickDay: (el) => { if (el.value && el.value <= today()) { state.day = el.value; return render(); } },
@@ -69,7 +70,9 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.dataset.input) inputs[el.dataset.input](el);
+  else if (el.name === 'unit' && el.form?.dataset.form === 'saveMeal') food.onUnit(el);
   else if (el.name === 'qty') food.onQty(el);
+  else if (el.form?.dataset.form === 'saveRecipe') recipes.onRecipeInput(el);
   else if (el.form && ['saveWorkout', 'saveTemplate'].includes(el.form.dataset.form)) workout.onWorkoutInput(el);
 });
 document.addEventListener('change', (e) => { const fn = changes[e.target.dataset.change]; if (fn) guard(() => fn(e.target)); });

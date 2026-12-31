@@ -107,3 +107,5 @@ dialog[open] { display: flex; flex-direction: column; animation: up .25s ease-ou
 #toast { position: fixed; inset: auto 16px calc(84px + env(safe-area-inset-bottom)); width: fit-content; max-width: 420px; margin: 0 auto; border: 0; border-radius: 12px; padding: 0 16px; background: var(--text); color: var(--bg); font-size: 14px; align-items: center; gap: 16px; min-height: 48px; display: none; z-index: 20; }
 #toast.on { display: flex; } #toast button { font-weight: 700; text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.ing { display: flex; align-items: center; gap: 8px; padding: 6px 0; } .ing .title { flex: 1; min-width: 0; overflow-wrap: anywhere; } .ing-g { display: flex; align-items: center; gap: 6px; } .ing-g input { width: 84px; text-align: right; }
+.qty-col { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; }

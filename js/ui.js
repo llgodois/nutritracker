@@ -30,6 +30,8 @@ const P = {
   drop: '<path d="M12 3.500c4 4.7 6 7.7 6 10.500a6 6 0 0 1-12 0c0-2.8 2-5.8 6-10.500z"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/>',
   pencil: '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>',
+  box: '<path d="M3 9h18l-1.5 9a2 2 0 0 1-2 1.700H6.500a2 2 0 0 1-2-1.700zM2.5 9l2-4h15l2 4M12 9v10"/>',
+  repeat: '<path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/>',
   trophy: '<path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4.500c0 3 1.5 4.5 3.5 4.500M16 6h3.500c0 3-1.5 4.5-3.5 4.500M12 14v4M8.5 20h7"/>',
 };
 export const icon = (name, cls = '') => new Safe(`<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`);

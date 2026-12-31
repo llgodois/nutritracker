@@ -20,17 +20,33 @@ const KG_PER_LB = 0.45359237;
 export const toUnit = (kg, unit) => (unit === 'lb' ? kg / KG_PER_LB : kg);
 export const toKg = (v, unit) => (unit === 'lb' ? v * KG_PER_LB : v);
 
+const known = (v) => typeof v === 'number';
 export const portion = (food, grams) => {
   const f = grams / 100;
   return {
     calories: Math.round(food.calories * f),
     carbs: round1(food.carbs * f), fat: round1(food.fat * f), protein: round1(food.protein * f),
+    fiber: known(food.fiber) ? round1(food.fiber * f) : null, sodium: known(food.sodium) ? Math.round(food.sodium * f) : null,
   };
 };
 
 export const sumMeals = (meals) => meals.reduce((t, m) => ({
   calories: t.calories + m.calories, carbs: t.carbs + m.carbs, fat: t.fat + m.fat, protein: t.protein + m.protein,
-}), { calories: 0, carbs: 0, fat: 0, protein: 0 });
+  fiber: t.fiber + (m.fiber ?? 0), sodium: t.sodium + (m.sodium ?? 0),
+}), { calories: 0, carbs: 0, fat: 0, protein: 0, fiber: 0, sodium: 0 });
+
+/** Valores de n porções de uma marmita. Fibra e sódio só aparecem se todos os ingredientes tiverem o dado. */
+export function recipeServing(recipe, n = 1) {
+  const parts = recipe.items.map((i) => portion(i, i.grams));
+  const t = sumMeals(parts); const k = n / recipe.portions;
+  const raw = recipe.items.reduce((s, i) => s + i.grams, 0);
+  return {
+    quantity_g: Math.round((recipe.cooked_g || raw) * k), calories: Math.round(t.calories * k),
+    carbs: round1(t.carbs * k), fat: round1(t.fat * k), protein: round1(t.protein * k),
+    fiber: parts.every((p) => p.fiber !== null) ? round1(t.fiber * k) : null,
+    sodium: parts.every((p) => p.sodium !== null) ? Math.round(t.sodium * k) : null,
+  };
+}
 
 export const ACTIVITY = {
   sedentario: ['Sedentário', 1.2], leve: ['Leve', 1.375], moderado: ['Moderado', 1.55],

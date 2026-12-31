@@ -2,13 +2,14 @@
 import { db, load, save, uuid, rememberFood, addWater } from './db.js';
 import { today, addDays, parseDay, parseNum, portion, sumMeals, streak, weekSummary, toUnit, iso, round1 } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
-import { searchFoods, localFoods, tacoFoods, findBarcode } from './foods.js';
+import { searchFoods, localFoods, tacoFoods, savedFood, findBarcode } from './foods.js';
+import { servingSheet } from './view-recipes.js';
 import { render, state } from './app.js';
 
-const MEALS = [['cafe_da_manha', 'Café da manhã'], ['almoco', 'Almoço'], ['lanche', 'Lanche'], ['jantar', 'Jantar'], ['outro', 'Outro']];
-const guessMeal = () => { const h = new Date().getHours(); return h < 10 ? 'cafe_da_manha' : h < 15 ? 'almoco' : h < 18 ? 'lanche' : 'jantar'; };
+export const MEALS = [['cafe_da_manha', 'Café da manhã'], ['almoco', 'Almoço'], ['lanche', 'Lanche'], ['jantar', 'Jantar'], ['outro', 'Outro']];
+export const guessMeal = () => { const h = new Date().getHours(); return h < 10 ? 'cafe_da_manha' : h < 15 ? 'almoco' : h < 18 ? 'lanche' : 'jantar'; };
 const pct = (v, goal) => (goal > 0 ? Math.min(100, (v / goal) * 100) : 0);
-const dayLabel = (d) => (d === today() ? 'hoje' : d === addDays(today(), -1) ? 'ontem'
+export const dayLabel = (d) => (d === today() ? 'hoje' : d === addDays(today(), -1) ? 'ontem'
   : new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' }).format(parseDay(d)));
 
 /* ---------- Início ---------- */
@@ -97,8 +98,9 @@ export async function diaryView() {
   ${MEALS.map(([k, label]) => {
     const items = meals.filter((m) => m.meal === k);
     return items.length > 0 && html`<section><div class="group-head"><h2>${label}</h2><span class="muted small">${n0(sumMeals(items).calories)} kcal</span></div>
+    ${day !== today() && html`<button class="link small" data-act="repeatMeal" data-day="${day}" data-meal="${k}" data-to="${today()}">Copiar para hoje</button>`}
     <ul class="list">${items.map((m) => html`<li class="swipe"><button class="row" data-act="editMeal" data-kind="meals" data-id="${m.id}">
-      <span class="grow"><span class="title">${m.food_name}</span><span class="meta">${m.quantity_g ? `${n1(m.quantity_g)} g` : 'Entrada rápida'}</span></span><span>${n0(m.calories)} kcal</span></button></li>`)}</ul></section>`;
+      <span class="grow"><span class="title">${m.food_name}</span><span class="meta">${m.servings ? `${n1(m.servings)} ${m.servings === 1 ? 'porção' : 'porções'}` : m.quantity_g ? unitLabel(m) : 'Entrada rápida'}</span></span><span>${n0(m.calories)} kcal</span></button></li>`)}</ul></section>`;
   })}
   ${meals.length > 0 && html`<footer class="card day-total"><div><b>Total do dia</b><br><span class="small muted">C ${n0(t.carbs)} g · G ${n0(t.fat)} g · P ${n0(t.protein)} g</span></div>
     <div class="right"><b>${n0(t.calories)} kcal</b><br><span class="small muted">de ${n0(goals.calories)}</span></div></footer>`}`;
@@ -110,9 +112,17 @@ export function afterDiary(root) {
 
 /* ---------- Registro ---------- */
 let current = null; // alimento aberto no painel de quantidade
+let target = null; // quem recebe o alimento: null é o diário; a tela de marmita passa { back, label, add }
+export const pickFor = (t) => { target = t; };
+const unitLabel = (m) => (m.measure ? `${n1(m.measure_qty)} × ${m.measure} (${n1(m.quantity_g)} g)` : `${n1(m.quantity_g)} g`);
+/** Quantidade do formulário em gramas; a unidade escolhida é o índice da medida caseira. */
+function readQty(form) {
+  const qty = parseNum(form.elements.qty.value); const unit = current.measures?.[form.elements.unit?.value];
+  return { qty, unit, grams: qty === null ? 0 : round1(qty * (unit ? unit[1] : 1)) };
+}
 let shown = new Map(); // resultados na tela, por chave
 let timer; let abort; let searchTurn = 0;
-const mealDate = () => (location.hash === '#diario' ? state.day : today());
+export const mealDate = () => (location.hash === '#diario' ? state.day : today());
 
 const foodRow = (f) => {
   shown.set(f.key, f);
@@ -155,19 +165,24 @@ export function onFoodSearch(input) {
 
 function foodSheet() {
   const f = current; const m = f.editing;
+  const saved = m?.measure ? f.measures?.findIndex(([l]) => l === m.measure) ?? -1 : -1;
+  const qty = saved >= 0 ? m.measure_qty : m?.quantity_g ?? 100;
   openSheet(f.name, html`<form data-form="saveMeal" class="stack">
-    <div style="display:flex;align-items:center;gap:12px"><p class="grow small muted">${f.brand && html`${f.brand}<br>`}Por 100 g: ${n0(f.calories)} kcal, C ${n1(f.carbs)} g, G ${n1(f.fat)} g, P ${n1(f.protein)} g${f.fiber !== null && f.fiber !== undefined && `, fibras ${n1(f.fiber)} g`}${f.source && html`<br>Fonte: ${f.source}`}</p>
+    <div style="display:flex;align-items:center;gap:12px"><p class="grow small muted">${f.brand && html`${f.brand}<br>`}Por 100 g: ${n0(f.calories)} kcal, C ${n1(f.carbs)} g, G ${n1(f.fat)} g, P ${n1(f.protein)} g${f.fiber !== null && f.fiber !== undefined && `, fibras ${n1(f.fiber)} g`}${typeof f.sodium === 'number' && `, sódio ${n0(f.sodium)} mg`}${f.source && html`<br>Fonte: ${f.source}`}</p>
     ${f.key && html`<button type="button" class="icon-btn star" data-act="favorite" aria-pressed="${Boolean(f.favorite)}" aria-label="Favorito">${icon('star')}</button>`}</div>
-    ${field('Quantidade', 'qty', n1(m?.quantity_g ?? 100).replace(/\./g, ''), { mode: 'decimal', suffix: 'gramas', required: true, auto: true })}
+    <div class="${f.measures && 'qty-col'}">${field('Quantidade', 'qty', n1(qty).replace(/\./g, ''), { mode: 'decimal', suffix: f.measures ? '' : 'gramas', required: true, auto: true })}
+    ${f.measures && html`<label class="field"><span>Medida</span><select name="unit"><option value="g">gramas</option>${f.measures.map(([l, g], i) => html`<option value="${i}" ${i === saved && html`selected`}>${l} (${n1(g)} g)</option>`)}</select></label>`}</div>
     <div class="preview" id="preview" aria-live="polite">${preview(m?.quantity_g ?? 100)}</div>
-    ${select('Refeição', 'meal', MEALS, m?.meal ?? guessMeal())}
+    ${!target && select('Refeição', 'meal', MEALS, m?.meal ?? guessMeal())}
     <p class="error" role="alert"></p>
-    <button class="btn block">${m ? 'Salvar alterações' : 'Adicionar ao diário'}</button>
+    <button class="btn block">${m ? 'Salvar alterações' : target ? target.label : 'Adicionar ao diário'}</button>
     ${m && html`<button type="button" class="btn danger block" data-act="deleteItem" data-kind="meals" data-id="${m.id}">Excluir</button>`}
   </form>`, m ? {} : { back: 'openSearch' });
 }
 const preview = (g) => { const p = portion(current, g); return html`<div><b>${n0(p.calories)}</b><span>kcal</span></div><div><b>${n1(p.carbs)}</b><span>Carbs g</span></div><div><b>${n1(p.fat)}</b><span>Gord. g</span></div><div><b>${n1(p.protein)}</b><span>Prot. g</span></div>`; };
-export const onQty = (input) => { const g = parseNum(input.value); document.getElementById('preview').innerHTML = preview(g > 0 ? g : 0); };
+export const onQty = (input) => { const { grams } = readQty(input.form); document.getElementById('preview').innerHTML = preview(grams > 0 ? grams : 0); };
+/** Trocar a medida recomeça em 1 colher, 1 concha...; voltar para gramas começa em 100. */
+export const onUnit = (el) => { el.form.elements.qty.value = el.value === 'g' ? 100 : 1; onQty(el); };
 
 function quickSheet(m) {
   openSheet(m ? 'Editar entrada' : 'Entrada rápida', html`<form data-form="saveQuick" data-id="${m?.id}" class="stack">
@@ -191,13 +206,13 @@ function readMacros(d) {
 }
 
 export const actions = {
-  openAdd: () => openSheet('Registrar refeição', html`<ul class="list">
-    ${[['openSearch', 'search', 'Buscar alimento', 'Comida caseira e produtos, pelo nome'], ['openBarcode', 'barcode', 'Código de barras', 'Digite o número da embalagem'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
-    <p class="small muted" style="padding-top:12px">Data do registro: ${dayLabel(mealDate())}</p>`),
+  openAdd: () => { target = null; openSheet('Registrar refeição', html`<ul class="list">
+    ${[['openRecipes', 'box', 'Marmitas', 'Suas receitas prontas, em um toque'], ['openRepeat', 'repeat', 'Repetir refeição', 'Copie o que você já comeu'], ['openSearch', 'search', 'Buscar alimento', 'Comida caseira e produtos, pelo nome'], ['openBarcode', 'barcode', 'Código de barras', 'Digite o número da embalagem'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
+    <p class="small muted" style="padding-top:12px">Data do registro: ${dayLabel(mealDate())}</p>`); },
   openSearch: async () => {
     shown = new Map();
     openSheet('Buscar alimento', html`<input type="search" data-input="foodSearch" placeholder="Ex.: feijão cozido" aria-label="Nome do alimento" autocomplete="off" enterkeyhint="search" autofocus>
-      <button class="link" data-act="openCustomFood">Criar alimento</button><div id="local"></div><div id="remote"></div>`, { back: 'openAdd' });
+      <button class="link" data-act="openCustomFood">Criar alimento</button><div id="local"></div><div id="remote"></div>`, { back: target ? target.back : 'openAdd' });
     await showLocal(document.getElementById('local'), '');
   },
   openCustomFood: () => openSheet('Criar alimento', html`<form data-form="saveCustomFood" class="stack">
@@ -209,7 +224,7 @@ export const actions = {
     ${field('Número do código', 'code', '', { mode: 'numeric', required: true, auto: true, hint: 'De 8 a 14 dígitos, sem espaços' })}
     <p class="error" role="alert"></p><button class="btn block">Buscar produto</button></form>`, { back: 'openAdd' }),
   openQuick: () => quickSheet(),
-  pickFood: async (el) => { current = { ...(await db.foods.get(el.dataset.key) ?? shown.get(el.dataset.key)) }; foodSheet(); },
+  pickFood: async (el) => { current = { ...(await savedFood(el.dataset.key) ?? shown.get(el.dataset.key)) }; foodSheet(); },
   favorite: async (el) => {
     current.favorite = !current.favorite;
     const { editing, ...food } = current;
@@ -220,10 +235,13 @@ export const actions = {
   editMeal: async (el) => {
     const m = await db.meals.get(el.dataset.id);
     if (!m) return;
+    target = null;
+    if (m.servings) { servingSheet(m); return; }
     if (!m.quantity_g) { quickSheet(m); return; }
-    const food = m.food_key && await db.foods.get(m.food_key);
+    const food = m.food_key && await savedFood(m.food_key);
     const k = 100 / m.quantity_g; // sem o alimento em cache, reconstrói os valores por 100 g
-    current = food ? { ...food } : { name: m.food_name, calories: m.calories * k, carbs: m.carbs * k, fat: m.fat * k, protein: m.protein * k };
+    current = food ? { ...food } : { name: m.food_name, calories: m.calories * k, carbs: m.carbs * k, fat: m.fat * k, protein: m.protein * k,
+      fiber: typeof m.fiber === 'number' ? m.fiber * k : null, sodium: typeof m.sodium === 'number' ? m.sodium * k : null };
     current.editing = m; foodSheet();
   },
   day: (el) => { state.day = el.dataset.day; return render(); },
@@ -260,10 +278,11 @@ export const forms = {
     btn.disabled = false; btn.textContent = 'Buscar produto';
   },
   saveMeal: async (d, form) => {
-    const g = parseNum(d.get('qty'));
-    if (!(g > 0 && g <= 10000)) return formError(form, 'Informe uma quantidade entre 1 e 10.000 gramas.');
-    const { editing, ...food } = current;
-    await db.meals.put({ ...editing, id: editing?.id ?? uuid(), date: editing?.date ?? mealDate(), meal: d.get('meal'), food_name: food.name, food_key: food.key ?? null, quantity_g: g, ...portion(food, g) });
+    const { qty, unit, grams: g } = readQty(form);
+    if (!(g > 0 && g <= 10000)) return formError(form, 'Informe uma quantidade maior que zero, de até 10.000 gramas.');
+    const { editing, ...food } = current; const measure = unit ? { measure: unit[0], measure_qty: qty } : { measure: null, measure_qty: null };
+    if (target) { if (food.key) await rememberFood(food); target.add(food, g); return; }
+    await db.meals.put({ ...editing, id: editing?.id ?? uuid(), date: editing?.date ?? mealDate(), meal: d.get('meal'), food_name: food.name, food_key: food.key ?? null, quantity_g: g, ...measure, ...portion(food, g) });
     if (food.key) await rememberFood(food);
     closeSheet(); await render(); toast(editing ? 'Registro atualizado' : `${food.name} adicionado`);
   },
@@ -277,7 +296,7 @@ export const forms = {
   saveCustomFood: async (d, form) => {
     const v = readMacros(d); const name = d.get('name').trim();
     if (!name || !v) return formError(form, 'Preencha o nome e use só números nas calorias e nos macros.');
-    current = await rememberFood({ key: `custom:${uuid()}`, name, brand: d.get('brand').trim(), ...v, fiber: null, custom: true });
+    current = await rememberFood({ key: `custom:${uuid()}`, name, brand: d.get('brand').trim(), ...v, fiber: null, sodium: null, custom: true });
     foodSheet();
   },
   saveWater: async (d, form) => {

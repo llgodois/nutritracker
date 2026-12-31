@@ -16,6 +16,7 @@ export function fromOFF(p) {
     brand: (Array.isArray(p.brands) ? p.brands.join(', ') : p.brands ?? '').trim(),
     calories: Math.round(val(kcal)), carbs: round1(val(n.carbohydrates_100g)), fat: round1(val(n.fat_100g)),
     protein: round1(val(n.proteins_100g)), fiber: n.fiber_100g === undefined ? null : round1(val(n.fiber_100g)),
+    sodium: n.sodium_100g === undefined ? null : Math.round(val(n.sodium_100g) * 1000), // a API usa gramas
     source: 'Open Food Facts',
   };
 }
@@ -28,6 +29,7 @@ export function fromUSDA(f) {
     key: `usda:${f.fdcId}`, name: f.description, brand: f.brandOwner ?? '',
     calories: Math.round(val(kcal)), carbs: round1(val(get(1005))), fat: round1(val(get(1004))),
     protein: round1(val(get(1003))), fiber: get(1079) === undefined ? null : round1(val(get(1079))),
+    sodium: get(1093) === undefined ? null : Math.round(val(get(1093))),
     source: 'USDA',
   };
 }
@@ -98,9 +100,15 @@ export async function findBarcode(code) {
 
 let taco;
 /** TACO: tabela embutida de comida brasileira, disponível offline. */
-export async function tacoFoods(q) {
-  taco ??= (await (await fetch('data/taco.json')).json()).map((f) => ({ ...f, brand: '', source: 'TACO, 4ª edição (NEPA/Unicamp)' }));
-  return searchTaco(taco, q);
+const loadTaco = async () => (taco ??= (await (await fetch('data/taco.json')).json()).map((f) => ({ ...f, brand: '', source: 'TACO, 4ª edição (NEPA/Unicamp)' })));
+export const tacoFoods = async (q) => searchTaco(await loadTaco(), q);
+
+/** Alimento salvo no aparelho. Os da TACO são completados com a tabela atual (sódio, medidas caseiras). */
+export async function savedFood(key) {
+  const row = await db.foods.get(key);
+  if (!key.startsWith('taco:')) return row;
+  const base = (await loadTaco()).find((f) => f.key === key);
+  return base ? { ...base, favorite: row?.favorite ?? false } : row;
 }
 
 export async function localFoods(q = '') {

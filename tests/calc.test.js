@@ -11,7 +11,7 @@ test('números em formato brasileiro', () => {
 });
 test('porção proporcional', () => {
   assert.deepEqual(c.portion({ calories: 130, carbs: 28.3, fat: 0.3, protein: 2.5 }, 150),
-    { calories: 195, carbs: 42.5, fat: 0.5, protein: 3.8 });
+    { calories: 195, carbs: 42.5, fat: 0.5, protein: 3.8, fiber: null, sodium: null });
 });
 test('Mifflin-St Jeor', () => {
   const g = c.calcGoals({ sex: 'M', age: 30, height: 180, activity: 'sedentario', objective: 'manter' }, 80);
@@ -53,4 +53,13 @@ test('modelos: última série por exercício e próximo nome', () => {
   assert.equal(c.lastSets([w('2026-12-20', 70), w('2026-12-10', 60)]).get('Supino')[0].weight_kg, 70);
   assert.equal(c.nextTemplateName([]), 'Treino A');
   assert.equal(c.nextTemplateName(['treino a', 'Pernas', 'Treino C']), 'Treino B');
+});
+test('marmita: divide a panela em porções', () => {
+  const r = { portions: 4, items: [
+    { name: 'Arroz', grams: 600, calories: 128, carbs: 28.1, fat: 0.2, protein: 2.5, fiber: 1.6, sodium: 1 },
+    { name: 'Frango', grams: 400, calories: 159, carbs: 0, fat: 2.5, protein: 32, fiber: 0, sodium: 50 }] };
+  const s = c.recipeServing(r);
+  assert.equal(s.calories, 351); assert.equal(s.quantity_g, 250); assert.equal(s.protein, 35.8); assert.equal(s.sodium, 52);
+  assert.equal(c.recipeServing({ ...r, cooked_g: 800 }, 2).quantity_g, 400);
+  assert.equal(c.recipeServing({ ...r, items: [{ ...r.items[0], fiber: null }] }).fiber, null);
 });
