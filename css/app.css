@@ -122,3 +122,5 @@ body > #rest { position: fixed; z-index: 7; left: 0; right: 0; bottom: calc(60px
 .notice { margin-bottom: 12px; color: var(--text); text-decoration: none; } a.notice { display: flex; align-items: center; gap: 12px; }
 .extra { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 12px 0 0; } .extra dt { color: var(--text-2); } .extra dd { margin: 0; } .extra p { grid-column: 1 / -1; }
 .notice .go { color: var(--accent-text); font-weight: 600; }
+.scan { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: #000; color: #fff; } .scan video { width: 100%; height: 100%; object-fit: cover; display: block; } .scan > p { position: absolute; inset: auto 0 0; margin: 0; padding: 10px; text-align: center; font-size: 14px; background: rgb(0 0 0 / .6); }
+.scan.off { aspect-ratio: auto; background: none; color: inherit; } .scan.off > p { position: static; padding: 0; text-align: left; background: none; color: var(--text-2); }

@@ -1,6 +1,6 @@
 # NutriTracker
 
-App web (PWA) em português para registrar alimentação, água, peso, jejum e treinos. Funciona offline e guarda tudo no próprio aparelho, sem conta e sem servidor.
+App web (PWA) em português para registrar alimentação, água, marmitas, peso, medidas, jejum e treinos. Funciona offline e guarda tudo no próprio aparelho, sem conta e sem servidor.
 
 ## Rodar
 
@@ -21,15 +21,16 @@ Para instalar no celular o app precisa estar em HTTPS, por exemplo no GitHub Pag
 | `js/db.js` | IndexedDB (Dexie), localStorage, backup |
 | `js/foods.js`, `js/exercises.js` | Open Food Facts, USDA, wger e a base embutida |
 | `js/view-*.js` | Uma tela por arquivo |
+| `js/rest.js`, `js/scanner.js` | Cronômetro de descanso e leitor de código de barras |
 | `js/ui.js`, `js/charts.js` | HTML com escape, painel, avisos, gráficos |
 | `sw.js` | Uso offline. Ao criar um arquivo novo, inclua-o na lista `SHELL` |
-| `data/taco.json` | Gerado por `tools/build-taco.py` a partir da planilha oficial, com medidas caseiras da POF/IBGE ligadas por `tools/medidas.json`. Ficam de fora 5 itens sem valores completos |
+| `data/taco.json` | Gerado por `tools/build-taco.py` a partir da planilha oficial, com medidas caseiras da POF/IBGE ligadas por `tools/medidas.json`. Ficam de fora 5 itens sem valores completos. Para refazer: `python3 tools/build-taco.py <planilha .xls> <pof_medidas_caseiras.csv>` |
 | `data/exercises.json` | Gerado por `npm run build:exercises`; nomes em português em `tools/nomes-pt.json` |
 
 ## Dados e licenças
 
-- Alimentos: TACO, Tabela Brasileira de Composição de Alimentos, 4ª edição (NEPA/Unicamp, 2011), embutida em `data/taco.json`; [Open Food Facts](https://world.openfoodfacts.org) (ODbL) e [USDA FoodData Central](https://fdc.nal.usda.gov) (domínio público). O USDA usa a chave `DEMO_KEY`, que tem limite baixo de consultas por hora.
+- Alimentos: TACO, Tabela Brasileira de Composição de Alimentos, 4ª edição (NEPA/Unicamp, 2011), embutida em `data/taco.json`, com medidas caseiras da POF (IBGE) obtidas de [brolesi/taco](https://github.com/brolesi/taco); [Open Food Facts](https://world.openfoodfacts.org) (ODbL) e [USDA FoodData Central](https://fdc.nal.usda.gov) (domínio público). O USDA usa a chave `DEMO_KEY`, que tem limite baixo de consultas por hora.
 - Exercícios: [Free Exercise DB](https://github.com/yuhonas/free-exercise-db) (Unlicense) e [wger](https://wger.de) (CC BY-SA).
-- Bibliotecas em `vendor/`: Chart.js, Dexie e a fonte Inter, com as licenças ao lado.
+- Bibliotecas em `vendor/`: Chart.js, Dexie, zxing-wasm 3.1.9 (leitor de código de barras, baixado só no primeiro uso) e a fonte Inter, com as licenças ao lado.
 
 Os registros existem apenas no navegador. Use **Perfil → Exportar JSON** para ter backup.

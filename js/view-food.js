@@ -3,6 +3,7 @@ import { db, load, save, uuid, rememberFood, addWater } from './db.js';
 import { today, addDays, parseDay, parseNum, portion, sumMeals, streak, weekSummary, toUnit, iso, round1 } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
 import { searchFoods, localFoods, tacoFoods, savedFood, findBarcode } from './foods.js';
+import { scan } from './scanner.js';
 import { goalSuggestion } from './view-weight.js';
 import { servingSheet } from './view-recipes.js';
 import { render, state } from './app.js';
@@ -223,12 +224,12 @@ function readMacros(d) {
 
 export const actions = {
   openAdd: () => { target = null; openSheet('Registrar refeição', html`<ul class="list">
-    ${[['openRecipes', 'box', 'Marmitas', 'Suas receitas prontas, em um toque'], ['openRepeat', 'repeat', 'Repetir refeição', 'Copie o que você já comeu'], ['openSearch', 'search', 'Buscar alimento', 'Comida caseira e produtos, pelo nome'], ['openBarcode', 'barcode', 'Código de barras', 'Digite o número da embalagem'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
+    ${[['openRecipes', 'box', 'Marmitas', 'Suas receitas prontas, em um toque'], ['openRepeat', 'repeat', 'Repetir refeição', 'Copie o que você já comeu'], ['openSearch', 'search', 'Buscar alimento', 'Comida caseira e produtos, pelo nome'], ['openBarcode', 'barcode', 'Código de barras', 'Aponte a câmera para a embalagem'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
     <p class="small muted" style="padding-top:12px">Data do registro: ${dayLabel(mealDate())}</p>`); },
   openSearch: async () => {
     shown = new Map();
     openSheet('Buscar alimento', html`<input type="search" data-input="foodSearch" placeholder="Ex.: feijão cozido" aria-label="Nome do alimento" autocomplete="off" enterkeyhint="search" autofocus>
-      <button class="link" data-act="openCustomFood">Criar alimento</button><div id="local"></div><div id="remote"></div>`, { back: target ? target.back : 'openAdd' });
+      <button class="link" data-act="openCustomFood">Criar alimento</button> <button class="link quiet-link" data-act="openBarcode">Código de barras</button><div id="local"></div><div id="remote"></div>`, { back: target ? target.back : 'openAdd' });
     await showLocal(document.getElementById('local'), '');
   },
   openCustomFood: () => openSheet('Criar alimento', html`<form data-form="saveCustomFood" class="stack">
@@ -236,9 +237,22 @@ export const actions = {
     ${field('Calorias', 'calories', '', { mode: 'decimal', suffix: 'kcal', required: true })}
     <div class="three-col">${field('Carbs', 'carbs', '', { mode: 'decimal', suffix: 'g' })}${field('Gordura', 'fat', '', { mode: 'decimal', suffix: 'g' })}${field('Proteína', 'protein', '', { mode: 'decimal', suffix: 'g' })}</div>
     <p class="error" role="alert"></p><button class="btn block">Criar e escolher quantidade</button></form>`, { back: 'openSearch' }),
-  openBarcode: () => openSheet('Código de barras', html`<form data-form="barcode" class="stack">
-    ${field('Número do código', 'code', '', { mode: 'numeric', required: true, auto: true, hint: 'De 8 a 14 dígitos, sem espaços' })}
-    <p class="error" role="alert"></p><button class="btn block">Buscar produto</button></form>`, { back: 'openAdd' }),
+  openBarcode: async () => {
+    openSheet('Código de barras', html`<form data-form="barcode" class="stack">
+      <div class="scan"><video playsinline muted aria-label="Imagem da câmera"></video><p role="status">Abrindo a câmera…</p></div>
+      ${field('Ou digite o número', 'code', '', { mode: 'numeric', required: true, hint: 'De 8 a 14 dígitos, sem espaços' })}
+      <p class="error" role="alert"></p><button class="btn block">Buscar produto</button></form>`, { back: target ? target.back : 'openAdd' });
+    const box = document.querySelector('#sheet .scan'); const video = box.querySelector('video'); const status = box.querySelector('p');
+    video.addEventListener('playing', () => { status.textContent = 'Aponte para o código de barras da embalagem'; }, { once: true });
+    try {
+      const code = await scan(video);
+      if (!code || !box.isConnected) return;
+      const { form } = document.querySelector('#sheet [name=code]');
+      form.elements.code.value = code; navigator.vibrate?.(60);
+      box.innerHTML = html`<button type="button" class="btn quiet" data-act="openBarcode">${icon('barcode')}Ler outro código</button>`; box.classList.add('off');
+      form.requestSubmit();
+    } catch (e) { if (box.isConnected) { box.innerHTML = html`<p class="small">${e.message}</p>`; box.classList.add('off'); } }
+  },
   openQuick: () => quickSheet(),
   pickFood: async (el) => { current = { ...(await savedFood(el.dataset.key) ?? shown.get(el.dataset.key)) }; foodSheet(); },
   favorite: async (el) => {

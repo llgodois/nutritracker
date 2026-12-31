@@ -3,7 +3,7 @@ const CACHE = 'nutritracker-v1';
 const SHELL = [
   './', 'css/app.css', 'manifest.webmanifest', 'data/exercises.json', 'data/taco.json',
   'js/theme.js', 'js/app.js', 'js/ui.js', 'js/db.js', 'js/calc.js', 'js/foods.js', 'js/exercises.js', 'js/charts.js',
-  'js/view-food.js', 'js/view-recipes.js', 'js/view-weight.js', 'js/view-body.js', 'js/view-workout.js', 'js/rest.js', 'js/view-profile.js',
+  'js/view-food.js', 'js/view-recipes.js', 'js/view-weight.js', 'js/view-body.js', 'js/view-workout.js', 'js/rest.js', 'js/scanner.js', 'js/view-profile.js',
   'vendor/dexie.min.js', 'vendor/chart.umd.min.js', 'vendor/inter.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
