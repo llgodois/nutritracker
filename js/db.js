@@ -15,6 +15,9 @@ const DEFAULTS = {
   settings: { unit: 'kg', theme: 'dark', rest: 90, bar: 20 },
   fasting: { goal: 16, start: null, last: null },
   currentWeight: null,
+  goalReview: null, // dia em que a última sugestão de meta foi aceita ou dispensada
+  lastExport: null,
+  backupSnooze: null,
   draft: null,
   draftTemplate: null,
   draftRecipe: null,
@@ -104,6 +107,7 @@ export async function importAll(data) {
   save('draft', null);
   save('draftTemplate', null);
   save('draftRecipe', null);
+  if (isDate(data.exported_at?.slice?.(0, 10))) save('lastExport', data.exported_at.slice(0, 10));
   await syncCurrentWeight();
 }
 

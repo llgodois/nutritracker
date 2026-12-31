@@ -3,6 +3,7 @@ import { db, load, save, uuid, rememberFood, addWater } from './db.js';
 import { today, addDays, parseDay, parseNum, portion, sumMeals, streak, weekSummary, toUnit, iso, round1 } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
 import { searchFoods, localFoods, tacoFoods, savedFood, findBarcode } from './foods.js';
+import { goalSuggestion } from './view-weight.js';
 import { servingSheet } from './view-recipes.js';
 import { render, state } from './app.js';
 
@@ -13,6 +14,17 @@ export const dayLabel = (d) => (d === today() ? 'hoje' : d === addDays(today(), 
   : new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' }).format(parseDay(d)));
 
 /* ---------- Início ---------- */
+/** No máximo um aviso por vez na tela inicial: a revisão da meta vem antes do backup. */
+async function notice(now) {
+  if ((await goalSuggestion()).due) return html`<a class="card notice" href="#peso"><span class="grow">Há uma sugestão para sua meta de calorias, com base nas últimas 4 semanas.</span><span class="go">Ver</span></a>`;
+  const last = load('lastExport'); const snooze = load('backupSnooze');
+  if ((last && last > addDays(now, -14)) || (snooze && snooze > addDays(now, -7))) return '';
+  const first = (await Promise.all([db.meals, db.weights, db.workouts].map((t) => t.orderBy('date').first()))).map((r) => r?.date).filter(Boolean).sort()[0];
+  if (!first || first > addDays(now, -7)) return '';
+  return html`<div class="card notice stack"><p>${last ? 'Seu último backup tem mais de 2 semanas.' : 'Seus registros ainda não têm backup.'} <span class="muted">Eles ficam só neste aparelho.</span></p>
+    <div class="row-btns"><button class="btn" data-act="exportData">Baixar backup</button><button class="btn quiet" data-act="snoozeBackup">Mais tarde</button></div></div>`;
+}
+
 export async function homeView() {
   const now = today();
   const { goals } = load('profile');
@@ -23,6 +35,7 @@ export async function homeView() {
     db.meals.orderBy('date').uniqueKeys(), db.water.get(now), db.workouts.where('date').equals(now).toArray(),
   ]);
   const t = sumMeals(meals);
+  const unknown = meals.filter((m) => typeof m.fiber !== 'number' || typeof m.sodium !== 'number').length;
   const left = goals.calories - t.calories;
   const ml = water?.ml ?? 0;
   const spent = workouts.reduce((s, w) => s + (w.calories ?? 0), 0);
@@ -34,6 +47,7 @@ export async function homeView() {
     <div class="bar" style="--c:var(--${c})"><i style="width:${pct(v, goal)}%"></i></div></div>`;
   return html`
   <header class="top"><h1>Hoje</h1><span class="muted small">${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</span></header>
+  ${await notice(now)}
   <div class="quick">
     <button class="card" data-act="openWeight"><span class="label">Peso</span><br><strong>${weight ? `${n1(toUnit(weight, unit))} ${unit}` : 'Registrar'}</strong></button>
     <div class="card">
@@ -50,6 +64,8 @@ export async function homeView() {
     <div class="side"><strong>${n0(spent)}</strong><span>queimadas</span></div>
   </section>
   <div class="macros">${macro('Carboidratos', t.carbs, goals.carbs, 'carbs')}${macro('Gordura', t.fat, goals.fat, 'fat')}${macro('Proteína', t.protein, goals.protein, 'protein')}</div>
+  ${meals.length > 0 && html`<dl class="extra small"><div><dt>Fibras</dt><dd><b>${n0(t.fiber)}</b> de 25 g ou mais</dd></div><div><dt>Sódio</dt><dd><b>${n0(t.sodium)}</b> de até 2.000 mg</dd></div>
+    ${unknown > 0 && html`<p class="muted">${unknown === 1 ? 'Falta esse dado em 1 item' : `Falta esse dado em ${unknown} itens`} de hoje, então o total pode ser maior.</p>`}</dl>`}
   <section class="section"><h2>Últimos 7 dias</h2><dl class="stats">
     <div><dt>Média diária</dt><dd>${s.days ? html`${n0(s.average)} <small class="muted">kcal</small>` : '–'}</dd></div>
     <div><dt>Na meta</dt><dd>${s.days ? html`${s.onTarget} <small class="muted">de ${plural(s.days, 'dia', 'dias')}</small>` : '–'}</dd></div>

@@ -81,3 +81,24 @@ test('sugestão de carga', () => {
   assert.equal(c.suggestLoad([{ reps: null, weight_kg: 0 }], did(10, 10)), null);
   assert.equal(c.suggestLoad(plan, undefined), null);
 });
+test('tendência do peso considera os dias sem pesagem', () => {
+  const t = c.weightTrend([{ date: '2026-01-01', weight_kg: 80 }, { date: '2026-01-02', weight_kg: 81 }, { date: '2026-03-31', weight_kg: 75 }]);
+  assert.equal(c.round1(t[1].weight_kg), 80.1); assert.equal(c.round1(t[2].weight_kg), 75);
+});
+test('gasto real e revisão da meta', () => {
+  const now = '2026-02-01'; const days = Array.from({ length: 28 }, (_, i) => c.addDays(now, i - 28));
+  const profile = { objective: 'perder', targetWeight: 70, sex: 'M', height: 178, age: 30, goals: { calories: 2500, carbs: 300, fat: 70, protein: 150 } };
+  const weights = days.map((date, i) => ({ date, weight_kg: 85 - i * 0.05 })); const meals = days.map((date) => ({ date, calories: 2200 }));
+  const r = c.reviewGoal({ weights, meals, profile, now });
+  assert.equal(r.tdee, 2590); assert.equal(r.goal, 2300); // ideal 2085, limitado a -200
+  assert.equal(c.reviewGoal({ weights, meals, profile: { ...profile, targetWeight: 90 }, now }).goal, 2590);
+  assert.equal(c.reviewGoal({ weights, meals, profile: { ...profile, height: 220 }, now }).change > 0, true); // IMC abaixo de 18,5
+  assert.deepEqual(c.reviewGoal({ weights: weights.slice(0, 3), meals: [...meals.slice(0, 2), { date: days[5], calories: 300 }], profile, now }).missing, { weighIns: 3, span: 2, logged: 2 });
+  assert.equal(c.reviewGoal({ weights: [], meals: [], profile, now }).missing.span, 0);
+  const g = c.rescaleGoals(profile.goals, 2300);
+  assert.equal(g.protein, 150); assert.ok(Math.abs(300 * 4 + 70 * 9 - 200 - (g.carbs * 4 + g.fat * 9)) < 10);
+});
+test('recorde não depende da ordem do banco quando dois treinos são no mesmo minuto', () => {
+  const w = (id, kg, saved_at) => ({ id, saved_at, date: '2026-01-01', time: '10:00', exercises: [{ name: 'Supino', sets: [{ reps: 5, weight_kg: kg }] }] });
+  assert.deepEqual([...c.personalRecords([w('b', 70, 2), w('a', 60, 1)]).byWorkout.keys()], ['b']);
+});

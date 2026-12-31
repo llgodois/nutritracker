@@ -61,7 +61,10 @@ export const actions = {
     const url = URL.createObjectURL(new Blob([JSON.stringify(await exportAll(), null, 2)], { type: 'application/json' }));
     Object.assign(document.createElement('a'), { href: url, download: `nutritracker-${today()}.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+    save('lastExport', today());
+    if (location.hash !== '#perfil') { await render(); toast('Backup baixado. Guarde o arquivo fora do celular, como no Drive.'); }
   },
+  snoozeBackup: async () => { save('backupSnooze', today()); await render(); },
   importData: () => document.getElementById('import-file').click(),
   askClear: () => openSheet('Limpar todos os dados?', html`<div class="stack"><p>Refeições, pesos, treinos, água, favoritos e metas serão apagados deste aparelho. Não dá para desfazer.</p>
     <button class="btn quiet block" data-act="exportData">Exportar backup antes</button><button class="btn danger block" data-act="clearData">Apagar tudo</button></div>`),

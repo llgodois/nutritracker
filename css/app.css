@@ -118,3 +118,7 @@ dialog[open] { display: flex; flex-direction: column; animation: up .25s ease-ou
 body > #rest { position: fixed; z-index: 7; left: 0; right: 0; bottom: calc(60px + env(safe-area-inset-bottom)); max-width: 480px; margin: 0 auto; } dialog > #rest { order: 9; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
 .muscles li { display: grid; grid-template-columns: 72px 1fr 104px; gap: 10px; align-items: center; min-height: 36px; font-size: 14px; } .plates { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 20px; }
 .when > .stack { padding-top: 8px; }
+.legend { display: flex; gap: 16px; margin-top: 8px; } .legend span { display: flex; align-items: center; gap: 6px; } .legend i { background: var(--chart); } .legend .line { width: 16px; height: 2px; } .legend .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
+.notice { margin-bottom: 12px; color: var(--text); text-decoration: none; } a.notice { display: flex; align-items: center; gap: 12px; }
+.extra { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 12px 0 0; } .extra dt { color: var(--text-2); } .extra dd { margin: 0; } .extra p { grid-column: 1 / -1; }
+.notice .go { color: var(--accent-text); font-weight: 600; }

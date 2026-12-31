@@ -4,12 +4,13 @@ import { html, icon, closeSheet, toast, runUndo, enableSwipe } from './ui.js';
 import { destroyCharts } from './charts.js';
 import * as food from './view-food.js';
 import * as recipes from './view-recipes.js';
+import * as body from './view-body.js';
 import * as weight from './view-weight.js';
 import * as workout from './view-workout.js';
 import { actions as rest, mountRest } from './rest.js';
 import * as profile from './view-profile.js';
 
-export const state = { day: today(), period: 30, workoutTab: 'historico', exercise: null, metric: 'carga' };
+export const state = { day: today(), period: 30, workoutTab: 'historico', exercise: null, metric: 'carga', bodyTab: 'peso', part: 'cintura' };
 
 const TABS = {
   inicio: ['Início', 'home', food.homeView], diario: ['Diário', 'list', food.diaryView, food.afterDiary],
@@ -44,9 +45,9 @@ async function deleteItem({ kind, id }) {
 
 const actions = {
   closeSheet, undo: runUndo, deleteItem: (el) => deleteItem(el.dataset),
-  ...rest, ...food.actions, ...recipes.actions, ...weight.actions, ...workout.actions, ...profile.actions,
+  ...rest, ...food.actions, ...recipes.actions, ...weight.actions, ...body.actions, ...workout.actions, ...profile.actions,
 };
-const forms = { ...food.forms, ...recipes.forms, ...weight.forms, ...workout.forms, ...profile.forms };
+const forms = { ...food.forms, ...recipes.forms, ...weight.forms, ...body.forms, ...workout.forms, ...profile.forms };
 const changes = {
   ...profile.changes,
   pickDay: (el) => { if (el.value && el.value <= today()) { state.day = el.value; return render(); } },

@@ -31,7 +31,7 @@ function options(unit, tooltipTitle) {
 }
 
 /** Linha com eixo de tempo proporcional: um mês sem registro aparece como um mês. */
-export function lineChart(canvas, points, unit) {
+export function lineChart(canvas, points, unit, raw) {
   const o = options(` ${unit}`, (i) => long.format(i[0].parsed.x));
   const xs = points.map((p) => parseDay(p.date).getTime());
   const day = 864e5;
@@ -40,13 +40,18 @@ export function lineChart(canvas, points, unit) {
     ...o.scales.x, type: 'linear', min: xs[0] - (xs.length === 1 ? day : 0), max: xs.at(-1) + (xs.length === 1 ? day : 0),
     ticks: { ...o.scales.x.ticks, maxTicksLimit: 5, stepSize: Math.ceil(span / 4) * day, callback: (v) => short.format(v) },
   };
+  if (raw) { o.interaction.mode = 'index'; o.plugins.tooltip.callbacks.label = (i) => `${i.dataset.label}: ${n1(i.parsed.y)} ${unit}`; }
   o.scales.y.grace = '15%';
   o.layout = { padding: { right: 8 } };
   live.add(new Chart(canvas, {
     type: 'line',
-    data: { datasets: [{
+    data: { datasets: [...(raw ? [{
+      label: 'Pesagem', data: raw.map((p) => ({ x: parseDay(p.date).getTime(), y: p.value })), showLine: false, clip: 10,
+      backgroundColor: css('--text-2'), borderColor: css('--text-2'), pointRadius: raw.length > 60 ? 1.5 : 3, pointHoverRadius: 5,
+    }] : []), {
+      label: 'Tendência', order: -1,
       data: points.map((p, i) => ({ x: xs[i], y: p.value })), borderColor: css('--chart'), backgroundColor: css('--chart'),
-      clip: 10, borderWidth: 2, cubicInterpolationMode: 'monotone', pointRadius: points.length > 60 ? 0 : 4, pointHoverRadius: 6,
+      clip: 10, borderWidth: 2, cubicInterpolationMode: 'monotone', pointRadius: raw && points.length > 1 || points.length > 60 ? 0 : 4, pointHoverRadius: 6,
       pointBorderColor: css('--card'), pointBorderWidth: 2,
     }] },
     options: o,

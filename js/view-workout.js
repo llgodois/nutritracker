@@ -1,5 +1,5 @@
 import { db, load, save, uuid } from './db.js';
-import { today, parseDay, parseNum, toUnit, toKg, volume, personalRecords, lastSets, nextTemplateName, perWeek, weekStart, burned, CARDIO, isWork, best1rm, suggestLoad, setsByMuscle, platesPerSide } from './calc.js';
+import { byTime, today, parseDay, parseNum, toUnit, toKg, volume, personalRecords, lastSets, nextTemplateName, perWeek, weekStart, burned, CARDIO, isWork, best1rm, suggestLoad, setsByMuscle, platesPerSide } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
 import { GROUPS, searchLocal, searchWger, rememberExercise } from './exercises.js';
 import { lineChart, weekBars } from './charts.js';
@@ -43,7 +43,7 @@ function history(all, pr, unit) {
       ${pr.byWorkout.get(w.id) && html`<span class="pr">${icon('trophy')}Recorde: ${pr.byWorkout.get(w.id).join(', ')}</span>`}</span>
       <span class="right">${volume(w) > 0 && html`${n0(toUnit(volume(w), unit))} ${unit}<span class="meta">volume</span>`}${volume(w) === 0 && w.duration_min > 0 && html`${n0(w.duration_min)} min${w.distance_km > 0 && html`<span class="meta">${n1(w.distance_km)} km</span>`}`}</span></button></li>`)}</ul></section>`);
 }
-const byRecent = (a, b) => `${b.date}${b.time ?? ''}`.localeCompare(`${a.date}${a.time ?? ''}`);
+const byRecent = (a, b) => byTime(b, a);
 const groupBy = (list, fn) => list.reduce((m, x) => m.set(fn(x), [...(m.get(fn(x)) ?? []), x]), new Map());
 
 function evolution(all, pr, unit) {
@@ -227,7 +227,7 @@ export const actions = {
       id: w.id, type: w.type, date: w.date, time: w.time ?? '', activity: w.activity ?? 'corrida', manual: true,
       duration: show(w.duration_min && n1(w.duration_min)), distance: show(w.distance_km && String(w.distance_km).replace('.', ',')), calories: show(w.calories),
       exercises: w.exercises.map((e) => ({ ...e, muscle: e.muscle ?? '', sets: e.sets.map(formSet) })),
-      template_id: w.template_id, template_name: w.template_name,
+      saved_at: w.saved_at ?? 0, template_id: w.template_id, template_name: w.template_name,
     };
     workoutSheet();
   },
@@ -296,7 +296,7 @@ const saveError = (msg) => { if (!onSameSheet()) workoutSheet(); formError(docum
 
 /** onlyDone descarta as séries que não foram marcadas como feitas. */
 async function saveDraft(onlyDone) {
-  const { unit } = load('settings'); const w = { id: draft.id ?? uuid(), date: draft.date, time: draft.time, type: draft.type, exercises: [] };
+  const { unit } = load('settings'); const w = { id: draft.id ?? uuid(), saved_at: draft.saved_at ?? Date.now(), date: draft.date, time: draft.time, type: draft.type, exercises: [] };
   if (!w.date || w.date > today()) return saveError('Informe uma data que não esteja no futuro.');
   const num = (v) => (String(v ?? '').trim() ? parseNum(v) : null);
   for (const k of ['duration', 'distance', 'calories']) {

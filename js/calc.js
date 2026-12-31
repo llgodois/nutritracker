@@ -80,11 +80,14 @@ export const isWork = (s) => s.kind !== 'aquecimento';
 export const volume = (w) => (w.exercises ?? []).reduce(
   (t, e) => t + e.sets.filter(isWork).reduce((s, x) => s + x.reps * x.weight_kg, 0), 0);
 
+/** Ordem cronológica. saved_at desempata treinos feitos no mesmo minuto. */
+export const byTime = (a, b) => `${a.date}${a.time ?? ''}`.localeCompare(`${b.date}${b.time ?? ''}`) || (a.saved_at ?? 0) - (b.saved_at ?? 0);
+
 /** Percorre os treinos em ordem e marca onde cada recorde de carga foi batido. A 1ª vez é só referência. */
 export function personalRecords(workouts) {
   const best = new Map();
   const byWorkout = new Map();
-  const sorted = [...workouts].sort((a, b) => `${a.date}${a.time ?? ''}`.localeCompare(`${b.date}${b.time ?? ''}`));
+  const sorted = [...workouts].sort(byTime);
   for (const w of sorted) {
     const top = new Map();
     for (const e of w.exercises ?? []) for (const s of e.sets.filter(isWork)) {
@@ -144,7 +147,7 @@ export function platesPerSide(totalLoad, bar, sizes) {
 /** Séries de cada exercício na última vez em que ele foi feito. */
 export function lastSets(workouts) {
   const last = new Map();
-  const sorted = [...workouts].sort((a, b) => `${a.date}${a.time ?? ''}`.localeCompare(`${b.date}${b.time ?? ''}`));
+  const sorted = [...workouts].sort(byTime);
   for (const w of sorted) for (const e of w.exercises ?? []) last.set(e.name, e.sets);
   return last;
 }
@@ -205,4 +208,59 @@ export function searchTaco(list, query, limit = 30) {
   return list.map((f, i) => [f, i, normalize(f.name)])
     .filter(([f, , name]) => { const tokens = `${name} ${normalize(f.alt)}`.split(/[^a-z0-9]+/); return words.every((w) => tokens.some((t) => t.startsWith(w))); })
     .sort((a, b) => rank(a[2]) - rank(b[2]) || a[1] - b[1]).slice(0, limit).map(([f]) => f);
+}
+
+const daysBetween = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 864e5);
+
+/** Peso de tendência: média móvel exponencial, 10% por dia, que considera os dias sem pesagem. */
+export function weightTrend(weights) {
+  let trend = null; let last = null;
+  return weights.map((w) => {
+    trend = trend === null ? w.weight_kg : trend + (w.weight_kg - trend) * (1 - 0.9 ** daysBetween(last, w.date));
+    last = w.date;
+    return { date: w.date, weight_kg: trend };
+  });
+}
+
+/** Variação de peso em kg por dia (regressão linear). */
+export function weightSlope(weights) {
+  const xs = weights.map((w) => daysBetween(weights[0].date, w.date)); const n = xs.length;
+  const mx = xs.reduce((s, x) => s + x, 0) / n; const my = weights.reduce((s, w) => s + w.weight_kg, 0) / n;
+  const den = xs.reduce((s, x) => s + (x - mx) ** 2, 0);
+  return den ? weights.reduce((s, w, i) => s + (xs[i] - mx) * (w.weight_kg - my), 0) / den : 0;
+}
+
+export const REVIEW = { days: 28, span: 14, weighIns: 4, logged: 10 };
+const FULL_DAY = 800; // dias abaixo disso quase sempre são registros incompletos
+/**
+ * Gasto diário real, medido pelo que a pessoa comeu e pelo quanto o peso mudou (7.700 kcal por kg).
+ * Devolve { missing } enquanto faltam dados, ou { tdee, average, perWeek, goal, change }.
+ */
+export function reviewGoal({ weights, meals, profile, now = today() }) {
+  const from = addDays(now, -REVIEW.days); const inside = (r) => r.date >= from && r.date < now;
+  const w = weights.filter(inside); const byDay = new Map();
+  for (const m of meals.filter(inside)) byDay.set(m.date, (byDay.get(m.date) ?? 0) + m.calories);
+  const full = [...byDay.values()].filter((v) => v >= FULL_DAY);
+  const span = w.length ? daysBetween(w[0].date, w.at(-1).date) : 0;
+  if (w.length < REVIEW.weighIns || span < REVIEW.span || full.length < REVIEW.logged) return { missing: { weighIns: w.length, span, logged: full.length } };
+  const average = full.reduce((s, v) => s + v, 0) / full.length; const slope = weightSlope(w);
+  const tdee = average - slope * 7700;
+  const result = { tdee: Math.round(tdee / 10) * 10, average: Math.round(average), perWeek: slope * 7 };
+  if (tdee < 1000 || tdee > 6000) return { ...result, implausible: true };
+  const kg = weightTrend(weights).at(-1).weight_kg; const { objective, targetWeight, sex, height, age } = profile;
+  const thin = height && kg / (height / 100) ** 2 < 18.5;
+  let delta = { perder: -500, ganhar: 300 }[objective] ?? 0;
+  if (objective === 'perder' && (thin || (age && age < 18) || (targetWeight && kg <= targetWeight))) delta = 0;
+  if (objective === 'ganhar' && targetWeight && kg >= targetWeight) delta = 0;
+  const current = profile.goals.calories; const ideal = Math.max(sex === 'M' ? 1500 : 1200, tdee + delta);
+  // Muda aos poucos: no máximo 200 kcal por revisão.
+  const goal = Math.round((current + Math.max(-200, Math.min(200, ideal - current))) / 10) * 10;
+  return { ...result, goal, change: goal - current };
+}
+
+/** Nova meta de calorias: mantém a proteína e distribui a diferença entre carboidrato e gordura. */
+export function rescaleGoals(goals, calories) {
+  const rest = goals.carbs * 4 + goals.fat * 9;
+  const k = rest > 0 ? Math.max(0, rest + calories - goals.calories) / rest : 1;
+  return { ...goals, calories, carbs: Math.round(goals.carbs * k), fat: Math.round(goals.fat * k) };
 }
