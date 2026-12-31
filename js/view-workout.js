@@ -1,5 +1,5 @@
 import { db, load, save, uuid } from './db.js';
-import { today, parseDay, parseNum, toUnit, toKg, volume, personalRecords, perWeek, weekStart, burned, CARDIO } from './calc.js';
+import { today, parseDay, parseNum, toUnit, toKg, volume, personalRecords, lastSets, nextTemplateName, perWeek, weekStart, burned, CARDIO } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
 import { GROUPS, searchLocal, searchWger, rememberExercise } from './exercises.js';
 import { lineChart, weekBars } from './charts.js';
@@ -13,20 +13,31 @@ let charts = null;
 
 export async function workoutView() {
   const all = await db.workouts.orderBy('date').toArray();
+  const templates = (await db.templates.toArray()).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
   const { unit } = load('settings'); const pr = personalRecords(all);
   const draft = load('draft');
   charts = null;
   return html`<header class="top"><h1>Treino</h1><button class="btn" data-act="newWorkout">${icon('plus')}${draft ? 'Continuar treino' : 'Novo treino'}</button></header>
   <div class="seg" role="group" aria-label="Visualização">${[['historico', 'Histórico'], ['evolucao', 'Evolução']].map(([k, l]) => html`<button data-act="workoutTab" data-tab="${k}" aria-pressed="${state.workoutTab === k}">${l}</button>`)}</div>
-  ${all.length === 0 ? html`<p class="empty">Nenhum treino ainda. Registre o primeiro para acompanhar cargas, volume e frequência.</p>`
+  ${state.workoutTab === 'historico' && savedList(templates, all)}
+  ${all.length === 0 ? html`<p class="empty">Nenhum treino registrado ainda. Faça o primeiro para acompanhar cargas, volume e frequência.</p>`
     : state.workoutTab === 'historico' ? history(all, pr, unit) : evolution(all, pr, unit)}`;
+}
+
+function savedList(templates, all) {
+  const last = new Map();
+  for (const w of all) if (w.template_id) last.set(w.template_id, w.date); // já vem em ordem de data
+  return html`<section><div class="group-head" style="margin-top:0"><h2>Treinos salvos</h2><button class="link small" data-act="newTemplate">${load('draftTemplate') ? 'Continuar criação' : 'Criar treino'}</button></div>
+  ${templates.length === 0 ? html`<p class="small muted">Monte seu Treino A, B, C e comece cada um com os exercícios e as cargas já preenchidos.</p>` : html`<ul class="list">${templates.map((t) => html`<li class="swipe"><div class="row" data-kind="templates" data-id="${t.id}">
+    <button class="grow start" data-act="startTemplate" data-id="${t.id}"><span class="grow"><span class="title">${t.name}</span><span class="meta">${t.exercises.length ? plural(t.exercises.length, 'exercício', 'exercícios') : t.type === 'cardio' ? CARDIO[t.activity]?.[0] : typeName(t.type)} · ${last.has(t.id) ? `último em ${dateFmt.format(parseDay(last.get(t.id)))}` : 'ainda não feito'}</span></span><span class="go">Iniciar</span></button>
+    <button class="icon-btn" data-act="editTemplate" data-id="${t.id}" aria-label="Editar ${t.name}">${icon('pencil')}</button></div></li>`)}</ul>`}</section>`;
 }
 
 function history(all, pr, unit) {
   const weeks = Map.groupBy ? Map.groupBy([...all].sort(byRecent), (w) => weekStart(w.date)) : groupBy([...all].sort(byRecent), (w) => weekStart(w.date));
   return [...weeks].map(([week, items]) => html`<section><div class="group-head"><h2>${week === weekStart(today()) ? 'Esta semana' : `Semana de ${long.format(parseDay(week))}`}</h2><span class="muted small">${plural(items.length, 'treino', 'treinos')}</span></div>
     <ul class="list">${items.map((w) => html`<li class="swipe"><button class="row" data-act="editWorkout" data-kind="workouts" data-id="${w.id}"><span class="grow">
-      <span class="title">${w.type === 'cardio' ? CARDIO[w.activity]?.[0] ?? 'Cardio' : typeName(w.type)}</span>
+      <span class="title">${w.template_name ? w.template_name : w.type === 'cardio' ? CARDIO[w.activity]?.[0] ?? 'Cardio' : typeName(w.type)}</span>
       <span class="meta">${dateFmt.format(parseDay(w.date))}${w.time && `, ${w.time}`}${w.exercises.length > 0 && html`<br>${w.exercises.map((e) => e.name).join(', ')}`}</span>
       ${pr.byWorkout.get(w.id) && html`<span class="pr">${icon('trophy')}Recorde: ${pr.byWorkout.get(w.id).join(', ')}</span>`}</span>
       <span class="right">${volume(w) > 0 && html`${n0(toUnit(volume(w), unit))} ${unit}<span class="meta">volume</span>`}${volume(w) === 0 && w.duration_min > 0 && html`${n0(w.duration_min)} min${w.distance_km > 0 && html`<span class="meta">${n1(w.distance_km)} km</span>`}`}</span></button></li>`)}</ul></section>`);
@@ -63,28 +74,49 @@ export function afterWorkout(root) {
 
 /* ---------- Formulário: o rascunho fica salvo, então fechar o app no meio do treino não perde nada ---------- */
 let draft = null; let group = ''; let results = new Map(); let timer; let abort; let searchTurn = 0;
-const keep = () => { if (!draft.id) save('draft', draft); }; // edições só valem ao salvar
+const slot = () => (draft.template ? 'draftTemplate' : 'draft');
+const keep = () => { if (!draft.id) save(slot(), draft); }; // edições só valem ao salvar
 const nowTime = () => new Date().toTimeString().slice(0, 5);
 const show = (v) => (v === null || v === undefined || v === '' ? '' : v);
 const inUnit = (kg) => n1(toUnit(kg, load('settings').unit)).replace(/\./g, '');
 
+// kg e shown guardam o valor original: carga não alterada não sofre erro de conversão de unidade
+const formSet = (s) => { const v = s.weight_kg > 0 ? inUnit(s.weight_kg) : ''; return { reps: show(s.reps), load: v, kg: s.weight_kg, shown: v }; };
+
+/** Converte as séries do formulário para kg. Devolve null se algo não for válido. */
+function readSets(e, unit, blankReps) {
+  const sets = e.sets.map((s) => {
+    const v = String(s.load).trim() ? parseNum(s.load) : 0;
+    const reps = blankReps && !String(s.reps).trim() ? null : parseNum(s.reps) ?? NaN;
+    return { reps, weight_kg: s.kg !== undefined && s.load === s.shown ? s.kg : v === null ? NaN : Math.round(toKg(v, unit) * 100) / 100 };
+  });
+  const ok = sets.length && sets.every((s) => ((blankReps && s.reps === null) || (Number.isInteger(s.reps) && s.reps > 0)) && s.weight_kg >= 0);
+  return ok ? sets : null;
+}
+
 function workoutSheet() {
   const { unit } = load('settings'); const strength = draft.type === 'musculacao'; const cardio = draft.type === 'cardio';
-  openSheet(draft.id ? 'Editar treino' : 'Novo treino', html`<form data-form="saveWorkout" class="stack" novalidate>
+  const tpl = draft.template;
+  const title = tpl ? (draft.id ? 'Editar treino salvo' : 'Criar treino salvo') : draft.id ? 'Editar treino' : draft.template_name || 'Novo treino';
+  openSheet(title, html`<form data-form="${tpl ? 'saveTemplate' : 'saveWorkout'}" class="stack" novalidate>
+    ${tpl && field('Nome', 'name', draft.name, { hint: 'Por exemplo: Treino A, Peito e tríceps' })}
     ${select('Tipo', 'type', TYPES, draft.type)}
-    <div class="two-col"><label class="field"><span>Data</span><input type="date" name="date" value="${draft.date}" max="${today()}"></label><label class="field"><span>Hora</span><input type="time" name="time" value="${draft.time}"></label></div>
+    ${!tpl && html`<div class="two-col"><label class="field"><span>Data</span><input type="date" name="date" value="${draft.date}" max="${today()}"></label><label class="field"><span>Hora</span><input type="time" name="time" value="${draft.time}"></label></div>`}
     ${cardio && select('Atividade', 'activity', Object.entries(CARDIO).map(([k, [l]]) => [k, l]), draft.activity)}
-    ${strength && html`${draft.exercises.map((e, i) => html`<section class="ex"><div class="ex-head"><div class="grow"><h3>${e.name}</h3><span class="small muted">${e.muscle}</span></div><button type="button" class="icon-btn" data-act="removeExercise" data-i="${i}" aria-label="Remover ${e.name}">${icon('trash')}</button></div>
+    ${strength && html`${draft.exercises.map((e, i) => html`<section class="ex"><div class="ex-head"><div class="grow"><h3>${e.name}</h3><span class="small muted">${e.muscle}${e.last && html`<br>Última vez: ${e.last}`}</span></div><button type="button" class="icon-btn" data-act="removeExercise" data-i="${i}" aria-label="Remover ${e.name}">${icon('trash')}</button></div>
       <div class="set head"><span></span><span>Repetições</span><span>Carga (${unit})</span><span></span></div>
       ${e.sets.map((s, j) => html`<div class="set"><span class="muted">${j + 1}</span><input data-set="${i}.${j}.reps" inputmode="numeric" value="${show(s.reps)}" aria-label="Repetições da série ${j + 1}"><input data-set="${i}.${j}.load" inputmode="decimal" value="${show(s.load)}" aria-label="Carga da série ${j + 1}"><button type="button" class="icon-btn" data-act="removeSet" data-i="${i}" data-j="${j}" aria-label="Remover série ${j + 1}">${icon('close')}</button></div>`)}
       <button type="button" class="link" data-act="addSet" data-i="${i}">Adicionar série</button></section>`)}
       <button type="button" class="btn quiet block" data-act="openExercises">${icon('plus')}Adicionar exercício</button>`}
-    <div class="two-col">${field('Duração', 'duration', show(draft.duration), { mode: 'decimal', suffix: strength ? 'min, opcional' : 'min' })}
+    ${tpl ? html`${field('Duração', 'duration', show(draft.duration), { mode: 'decimal', suffix: 'min, opcional' })}
+    ${strength && html`<p class="small muted">Repetições e carga são opcionais. Ao iniciar, o app usa os valores da última vez.</p>`}
+    <p class="error" role="alert"></p><button class="btn block">Salvar modelo</button>` : html`<div class="two-col">${field('Duração', 'duration', show(draft.duration), { mode: 'decimal', suffix: strength ? 'min, opcional' : 'min' })}
     ${cardio ? field('Distância', 'distance', show(draft.distance), { mode: 'decimal', suffix: 'km, opcional' }) : field('Calorias', 'calories', show(draft.calories), { mode: 'numeric', suffix: 'kcal' })}</div>
     ${cardio && field('Calorias', 'calories', show(draft.calories), { mode: 'numeric', suffix: 'kcal' })}
     <p class="small muted">${load('currentWeight') ? 'As calorias são estimadas pela duração (MET). Ajuste se tiver um valor melhor.' : 'Calorias estimadas para 70 kg. Registre seu peso para uma conta mais precisa.'}</p>
     <p class="error" role="alert"></p><button class="btn block">Salvar treino</button>
-    <button type="button" class="btn danger block" data-act="${draft.id ? 'deleteItem' : 'discardDraft'}" data-kind="workouts" data-id="${draft.id}">${draft.id ? 'Excluir treino' : 'Descartar treino'}</button></form>`);
+    <button type="button" class="btn quiet block" data-act="templateFromWorkout">Usar como treino salvo</button>`}
+    <button type="button" class="btn danger block" data-act="${draft.id ? 'deleteItem' : 'discardDraft'}" data-kind="${tpl ? 'templates' : 'workouts'}" data-id="${draft.id}">${draft.id ? 'Excluir treino' : 'Descartar treino'}</button></form>`);
 }
 
 export function onWorkoutInput(el) {
@@ -132,17 +164,54 @@ export const actions = {
     draft = load('draft') ?? { id: null, type: 'musculacao', date: today(), time: nowTime(), activity: 'corrida', exercises: [], duration: '', distance: '', calories: '', manual: false };
     workoutSheet();
   },
+  newTemplate: async () => {
+    draft = load('draftTemplate') ?? { id: null, template: true, name: nextTemplateName((await db.templates.toArray()).map((t) => t.name)), type: 'musculacao', activity: 'corrida', exercises: [], duration: '' };
+    workoutSheet();
+  },
+  editTemplate: async (el) => {
+    const t = await db.templates.get(el.dataset.id);
+    if (!t) return;
+    draft = { id: t.id, template: true, name: t.name, type: t.type, activity: t.activity ?? 'corrida', duration: show(t.duration_min && n1(t.duration_min)), exercises: t.exercises.map((e) => ({ ...e, sets: e.sets.map(formSet) })) };
+    workoutSheet();
+  },
+  templateFromWorkout: async () => {
+    const names = (await db.templates.toArray()).map((t) => t.name);
+    draft = { id: null, template: true, name: nextTemplateName(names), type: draft.type, activity: draft.activity, duration: draft.duration, exercises: draft.exercises.map(({ last, ...e }) => e) };
+    keep(); workoutSheet();
+  },
+  startTemplate: async (el) => {
+    const t = await db.templates.get(el.dataset.id);
+    if (!t) return;
+    const open = load('draft');
+    if (open && !el.dataset.force) {
+      openSheet('Treino em andamento', html`<div class="stack"><p>Você ainda não salvou ${open.template_name ? `o ${open.template_name}` : 'o treino que começou'}.</p>
+        <button class="btn block" data-act="newWorkout">Continuar esse treino</button><button class="btn danger block" data-act="startTemplate" data-id="${t.id}" data-force="1">Descartar e iniciar ${t.name}</button></div>`);
+      return;
+    }
+    const { unit } = load('settings'); const last = lastSets(await db.workouts.toArray());
+    const min = t.duration_min ?? 0;
+    draft = {
+      id: null, template_id: t.id, template_name: t.name, type: t.type, date: today(), time: nowTime(), activity: t.activity ?? 'corrida', distance: '', manual: false,
+      duration: show(min && n1(min)), calories: min ? burned(t.type, t.activity, min, load('currentWeight') ?? 70) : '',
+      exercises: t.exercises.map((e) => {
+        const prev = last.get(e.name);
+        return { ...e, sets: e.sets.map((s, i) => formSet(prev?.[i] ?? prev?.at(-1) ?? s)), last: prev && `${prev.map((s) => `${s.reps} × ${inUnit(s.weight_kg)}`).join(', ')} ${unit}` };
+      }),
+    };
+    keep(); workoutSheet();
+  },
   editWorkout: async (el) => {
     const w = await db.workouts.get(el.dataset.id);
     if (!w) return;
     draft = {
       id: w.id, type: w.type, date: w.date, time: w.time ?? '', activity: w.activity ?? 'corrida', manual: true,
       duration: show(w.duration_min && n1(w.duration_min)), distance: show(w.distance_km && String(w.distance_km).replace('.', ',')), calories: show(w.calories),
-      exercises: w.exercises.map((e) => ({ ...e, muscle: e.muscle ?? '', sets: e.sets.map((s) => ({ reps: s.reps, load: inUnit(s.weight_kg), kg: s.weight_kg, shown: inUnit(s.weight_kg) })) })),
+      exercises: w.exercises.map((e) => ({ ...e, muscle: e.muscle ?? '', sets: e.sets.map(formSet) })),
+      template_id: w.template_id, template_name: w.template_name,
     };
     workoutSheet();
   },
-  discardDraft: async () => { const old = draft; draft = null; save('draft', null); closeSheet(); await render(); toast('Treino descartado', async () => { save('draft', old); await render(); }); },
+  discardDraft: async () => { const old = draft; const key = slot(); draft = null; save(key, null); closeSheet(); await render(); toast('Treino descartado', async () => { save(key, old); await render(); }); },
   addSet: (el) => { const { sets } = draft.exercises[el.dataset.i]; const last = sets.at(-1); sets.push({ reps: last?.reps ?? '', load: last?.load ?? '' }); keep(); workoutSheet(); document.querySelector(`#sheet [data-set="${el.dataset.i}.${sets.length - 1}.reps"]`).focus(); },
   removeSet: (el) => { draft.exercises[el.dataset.i].sets.splice(el.dataset.j, 1); keep(); workoutSheet(); },
   removeExercise: (el) => { draft.exercises.splice(el.dataset.i, 1); keep(); workoutSheet(); },
@@ -170,6 +239,23 @@ export const forms = {
     const e = { id: `custom:${uuid()}`, name, group: d.get('group'), muscle: GROUPS.find(([k]) => k === d.get('group'))[1], custom: true };
     await rememberExercise(e); addExercise(e);
   },
+  saveTemplate: async (d, form) => {
+    const { unit } = load('settings'); const name = d.get('name').trim(); const minutes = String(draft.duration).trim() ? parseNum(draft.duration) : null;
+    if (!name) return formError(form, 'Dê um nome ao treino.');
+    if (String(draft.duration).trim() && !(minutes > 0)) return formError(form, 'Informe a duração em minutos ou deixe vazia.');
+    const t = { id: draft.id ?? uuid(), name, type: draft.type, activity: draft.activity, duration_min: minutes, exercises: [] };
+    if (t.type === 'musculacao') {
+      if (!draft.exercises.length) return formError(form, 'Adicione pelo menos um exercício.');
+      for (const e of draft.exercises) {
+        const sets = readSets(e, unit, true);
+        if (!sets) return formError(form, `Confira as séries de ${e.name}: é preciso ter ao menos uma, com números ou em branco.`);
+        t.exercises.push({ name: e.name, exercise_id: e.exercise_id ?? null, muscle: e.muscle, sets });
+      }
+    }
+    await db.templates.put(t);
+    if (!draft.id) save('draftTemplate', null);
+    draft = null; closeSheet(); await render(); toast(`${name} salvo`);
+  },
   saveWorkout: async (d, form) => {
     const { unit } = load('settings'); const w = { id: draft.id ?? uuid(), date: draft.date, time: draft.time, type: draft.type, exercises: [] };
     if (!w.date || w.date > today()) return formError(form, 'Informe uma data que não esteja no futuro.');
@@ -181,18 +267,15 @@ export const forms = {
     if (draft.type === 'musculacao') {
       if (!draft.exercises.length) return formError(form, 'Adicione pelo menos um exercício.');
       for (const e of draft.exercises) {
-        const sets = e.sets.map((s) => {
-          const v = String(s.load).trim() ? parseNum(s.load) : 0;
-          // carga não alterada na edição mantém o valor original em kg, sem erro de conversão
-          return { reps: parseNum(s.reps), weight_kg: s.kg !== undefined && s.load === s.shown ? s.kg : v === null ? null : Math.round(toKg(v, unit) * 100) / 100 };
-        });
-        if (!sets.length || sets.some((s) => !Number.isInteger(s.reps) || s.reps < 1 || s.weight_kg === null || s.weight_kg < 0)) {
+        const sets = readSets(e, unit);
+        if (!sets) {
           return formError(form, `Confira as séries de ${e.name}: repetições em número inteiro e carga vazia ou em número.`);
         }
         w.exercises.push({ name: e.name, exercise_id: e.exercise_id ?? null, muscle: e.muscle, sets });
       }
     } else if (!(minutes > 0)) return formError(form, 'Informe a duração em minutos.');
     if (draft.type === 'cardio') { w.activity = draft.activity; w.distance_km = num(draft.distance); }
+    if (draft.template_id) { w.template_id = draft.template_id; w.template_name = draft.template_name; }
     w.duration_min = minutes; w.calories = Math.round(num(draft.calories) ?? 0);
     await db.workouts.put(w);
     if (!draft.id) save('draft', null);

@@ -78,6 +78,7 @@ h2, h3 { font-size: 18px; font-weight: 600; }
 .swipe { position: relative; overflow: hidden; background: #b3261e; } .swipe::after { content: 'Excluir'; position: absolute; right: 16px; top: 50%; translate: 0 -50%; color: #fff; font-weight: 600; font-size: 14px; }
 .swipe > .row { position: relative; z-index: 1; touch-action: pan-y; transition: transform .2s; user-select: none; -webkit-user-select: none; } .swipe > .row.dragging { transition: none; }
 .day-total { margin-top: 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.start { display: flex; align-items: center; gap: 12px; } .start .go { color: var(--accent-text); font-weight: 600; font-size: 14px; }
 .empty { padding: 28px 0; color: var(--text-2); } .empty .btn { margin-top: 14px; }
 
 .chips { display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px 12px; padding: 4px 16px; scrollbar-width: none; }

@@ -48,3 +48,9 @@ test('busca ignora acento e ordem', () => {
   assert.ok(c.matches('halteres triceps', 'Tríceps testa com halteres'));
   assert.ok(!c.matches('rosca', 'Supino'));
 });
+test('modelos: última série por exercício e próximo nome', () => {
+  const w = (date, kg) => ({ date, exercises: [{ name: 'Supino', sets: [{ reps: 8, weight_kg: kg }] }] });
+  assert.equal(c.lastSets([w('2026-12-20', 70), w('2026-12-10', 60)]).get('Supino')[0].weight_kg, 70);
+  assert.equal(c.nextTemplateName([]), 'Treino A');
+  assert.equal(c.nextTemplateName(['treino a', 'Pernas', 'Treino C']), 'Treino B');
+});

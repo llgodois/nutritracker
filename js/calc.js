@@ -82,6 +82,21 @@ export function personalRecords(workouts) {
   return { best, byWorkout };
 }
 
+/** Séries de cada exercício na última vez em que ele foi feito. */
+export function lastSets(workouts) {
+  const last = new Map();
+  const sorted = [...workouts].sort((a, b) => `${a.date}${a.time ?? ''}`.localeCompare(`${b.date}${b.time ?? ''}`));
+  for (const w of sorted) for (const e of w.exercises ?? []) last.set(e.name, e.sets);
+  return last;
+}
+
+/** Próxima letra livre: Treino A, Treino B... */
+export function nextTemplateName(names) {
+  const used = new Set(names.map((n) => normalize(n).trim()));
+  const letter = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find((l) => !used.has(`treino ${l.toLowerCase()}`));
+  return letter ? `Treino ${letter}` : '';
+}
+
 /** Dias seguidos com registro. Hoje ainda vazio não quebra a sequência. */
 export function streak(dates, now = today()) {
   const set = new Set(dates);

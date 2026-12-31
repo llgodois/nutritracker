@@ -29,6 +29,7 @@ const P = {
   star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.700l5.9-.8z"/>',
   drop: '<path d="M12 3.500c4 4.7 6 7.7 6 10.500a6 6 0 0 1-12 0c0-2.8 2-5.8 6-10.500z"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/>',
+  pencil: '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>',
   trophy: '<path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4.500c0 3 1.5 4.5 3.5 4.500M16 6h3.500c0 3-1.5 4.5-3.5 4.500M12 14v4M8.5 20h7"/>',
 };
 export const icon = (name, cls = '') => new Safe(`<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`);

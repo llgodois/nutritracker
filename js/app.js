@@ -31,7 +31,7 @@ export async function render() {
 }
 
 async function deleteItem({ kind, id }) {
-  const table = { meals: db.meals, weights: db.weights, workouts: db.workouts }[kind];
+  const table = { meals: db.meals, weights: db.weights, workouts: db.workouts, templates: db.templates }[kind];
   const row = await table.get(id);
   if (!row) return;
   await table.delete(id);
@@ -70,7 +70,7 @@ document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.dataset.input) inputs[el.dataset.input](el);
   else if (el.name === 'qty') food.onQty(el);
-  else if (el.form?.dataset.form === 'saveWorkout') workout.onWorkoutInput(el);
+  else if (el.form && ['saveWorkout', 'saveTemplate'].includes(el.form.dataset.form)) workout.onWorkoutInput(el);
 });
 document.addEventListener('change', (e) => { const fn = changes[e.target.dataset.change]; if (fn) guard(() => fn(e.target)); });
 document.getElementById('sheet').addEventListener('close', (e) => { e.target.innerHTML = ''; if (tab() === 'treino') guard(render); });
