@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as c from '../js/calc.js';
+
+test('números em formato brasileiro', () => {
+  assert.equal(c.parseNum('83,4'), 83.4);
+  assert.equal(c.parseNum('83.4'), 83.4);
+  assert.equal(c.parseNum('1.234,5'), 1234.5);
+  assert.equal(c.parseNum(''), null);
+  assert.equal(c.parseNum('abc'), null);
+});
+test('porção proporcional', () => {
+  assert.deepEqual(c.portion({ calories: 130, carbs: 28.3, fat: 0.3, protein: 2.5 }, 150),
+    { calories: 195, carbs: 42.5, fat: 0.5, protein: 3.8 });
+});
+test('Mifflin-St Jeor', () => {
+  const g = c.calcGoals({ sex: 'M', age: 30, height: 180, activity: 'sedentario', objective: 'manter' }, 80);
+  assert.equal(g.calories, 2136); // (800 + 1125 - 150 + 5) * 1,2
+  const low = c.calcGoals({ sex: 'F', age: 60, height: 150, activity: 'sedentario', objective: 'perder' }, 45);
+  assert.equal(low.calories, 1200);
+});
+test('sequência de dias', () => {
+  assert.equal(c.streak(['2026-12-29', '2026-12-30', '2026-12-31'], '2026-12-31'), 3);
+  assert.equal(c.streak(['2026-12-29', '2026-12-30'], '2026-12-31'), 2);
+  assert.equal(c.streak(['2026-12-28'], '2026-12-31'), 0);
+});
+test('semana começa na segunda e atravessa o ano', () => {
+  assert.equal(c.weekStart('2027-01-03'), '2026-12-28');
+  assert.equal(c.weekStart('2026-12-28'), '2026-12-28');
+});
+test('recordes: primeira vez é referência, empate não conta', () => {
+  const w = (id, date, kg) => ({ id, date, exercises: [{ name: 'Supino', sets: [{ reps: 8, weight_kg: kg }] }] });
+  const { best, byWorkout } = c.personalRecords([w('c', '2026-12-03', 70), w('a', '2026-12-01', 60), w('b', '2026-12-02', 70)]);
+  assert.deepEqual([...byWorkout.keys()], ['b']);
+  assert.equal(best.get('Supino').date, '2026-12-02');
+});
+test('resumo semanal', () => {
+  const s = c.weekSummary([{ date: '2026-12-31', calories: 2000 }, { date: '2026-12-30', calories: 1000 }, { date: '2026-12-01', calories: 9000 }], 2000, '2026-12-31');
+  assert.deepEqual(s, { days: 2, average: 1500, onTarget: 1 });
+});
+test('volume e semanas', () => {
+  const w = { date: '2026-12-31', exercises: [{ sets: [{ reps: 10, weight_kg: 60 }, { reps: 8, weight_kg: 70 }] }] };
+  assert.equal(c.volume(w), 1160);
+  const weeks = c.perWeek([w], c.volume, 3, '2026-12-31');
+  assert.deepEqual(weeks.map((x) => x.value), [0, 0, 1160]);
+});
+test('busca ignora acento e ordem', () => {
+  assert.ok(c.matches('halteres triceps', 'Tríceps testa com halteres'));
+  assert.ok(!c.matches('rosca', 'Supino'));
+});

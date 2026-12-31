@@ -1,0 +1,291 @@
+// Abas Início e Diário e todo o fluxo de registro de refeições.
+import { db, load, save, uuid, rememberFood, addWater } from './db.js';
+import { today, addDays, parseDay, parseNum, portion, sumMeals, streak, weekSummary, toUnit, iso, round1 } from './calc.js';
+import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
+import { searchFoods, localFoods, findBarcode } from './foods.js';
+import { render, state } from './app.js';
+
+const MEALS = [['cafe_da_manha', 'Café da manhã'], ['almoco', 'Almoço'], ['lanche', 'Lanche'], ['jantar', 'Jantar'], ['outro', 'Outro']];
+const guessMeal = () => { const h = new Date().getHours(); return h < 10 ? 'cafe_da_manha' : h < 15 ? 'almoco' : h < 18 ? 'lanche' : 'jantar'; };
+const pct = (v, goal) => (goal > 0 ? Math.min(100, (v / goal) * 100) : 0);
+const dayLabel = (d) => (d === today() ? 'hoje' : d === addDays(today(), -1) ? 'ontem'
+  : new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' }).format(parseDay(d)));
+
+/* ---------- Início ---------- */
+export async function homeView() {
+  const now = today();
+  const { goals } = load('profile');
+  const { unit } = load('settings');
+  const weight = load('currentWeight');
+  const [meals, week, dates, water, workouts] = await Promise.all([
+    db.meals.where('date').equals(now).toArray(), db.meals.where('date').aboveOrEqual(addDays(now, -6)).toArray(),
+    db.meals.orderBy('date').uniqueKeys(), db.water.get(now), db.workouts.where('date').equals(now).toArray(),
+  ]);
+  const t = sumMeals(meals);
+  const left = goals.calories - t.calories;
+  const ml = water?.ml ?? 0;
+  const spent = workouts.reduce((s, w) => s + (w.calories ?? 0), 0);
+  const s = weekSummary(week, goals.calories, now);
+  const run = streak(dates, now);
+  const C = 2 * Math.PI * 90;
+  const macro = (name, v, goal, c) => html`<div class="card"><span class="name">${name}</span>
+    <span class="amt"><b>${n0(v)}</b> / ${n0(goal)} g</span>
+    <div class="bar" style="--c:var(--${c})"><i style="width:${pct(v, goal)}%"></i></div></div>`;
+  return html`
+  <header class="top"><h1>Hoje</h1><span class="muted small">${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</span></header>
+  <div class="quick">
+    <button class="card" data-act="openWeight"><span class="label">Peso</span><br><strong>${weight ? `${n1(toUnit(weight, unit))} ${unit}` : 'Registrar'}</strong></button>
+    <div class="card">
+      <div class="water"><button class="water-btn" data-act="openWater"><span class="label">Água (ml)</span><br><strong>${n0(ml)}</strong> <small class="muted">/ ${n0(goals.water)}</small></button>
+      <span class="row-btns">${[200, 300].map((v) => html`<button class="add" data-act="water" data-ml="${v}" aria-label="Adicionar ${v} ml de água">+${v}</button>`)}</span></div>
+      <div class="bar" style="--c:var(--water)"><i style="width:${pct(ml, goals.water)}%"></i></div>
+    </div>
+  </div>
+  <section class="card hero" aria-label="Calorias de hoje">
+    <div class="side"><strong>${n0(t.calories)}</strong><span>consumidas</span></div>
+    <div class="ring ${left < 0 && 'over'}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="90"/>
+      <circle class="val" cx="100" cy="100" r="90" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct(t.calories, goals.calories) / 100)}" ${t.calories === 0 && html`style="display:none"`}/></svg>
+      <div><b>${n0(Math.abs(left))}</b><span class="muted">${left < 0 ? 'kcal acima' : 'kcal restantes'}</span></div></div>
+    <div class="side"><strong>${n0(spent)}</strong><span>queimadas</span></div>
+  </section>
+  <div class="macros">${macro('Carboidratos', t.carbs, goals.carbs, 'carbs')}${macro('Gordura', t.fat, goals.fat, 'fat')}${macro('Proteína', t.protein, goals.protein, 'protein')}</div>
+  <section class="section"><h2>Últimos 7 dias</h2><dl class="stats">
+    <div><dt>Média diária</dt><dd>${s.days ? html`${n0(s.average)} <small class="muted">kcal</small>` : '–'}</dd></div>
+    <div><dt>Na meta</dt><dd>${s.days ? html`${s.onTarget} <small class="muted">de ${plural(s.days, 'dia', 'dias')}</small>` : '–'}</dd></div>
+    <div><dt>Sequência</dt><dd>${run} <small class="muted">${run === 1 ? 'dia' : 'dias'}</small></dd></div></dl>
+    <p class="small muted" style="margin-top:8px">${s.days ? 'Na meta: até 10% acima ou abaixo das calorias do dia.' : 'Registre uma refeição para ver sua média.'}</p>
+  </section>
+  ${fastingCard()}`;
+}
+
+/* ---------- Jejum ---------- */
+const clock = (ms) => { const m = Math.max(0, Math.floor(ms / 60000)); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}min`; };
+const time = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+function fastingCard() {
+  const f = load('fasting');
+  const chips = html`<div class="chips" role="group" aria-label="Meta de jejum">${[16, 18, 20].map((h) => html`<button data-act="fastGoal" data-h="${h}" aria-pressed="${f.goal === h}">${h} horas</button>`)}</div>`;
+  if (!f.start) return html`<section class="section"><h2>Jejum intermitente</h2>${chips}
+    ${f.last && html`<p class="small muted" style="margin-bottom:12px">Último jejum: ${clock(f.last.ms)}, meta de ${f.last.goal} horas.</p>`}
+    <button class="btn quiet block" data-act="fastStart">Começar jejum agora</button></section>`;
+  const el = Date.now() - f.start; const goal = f.goal * 36e5;
+  return html`<section class="section" id="fasting"><h2>Jejum intermitente</h2>${chips}
+    <p class="fast-time">${clock(el)}</p><div class="bar" style="--c:var(--accent);margin:6px 0"><i style="width:${pct(el, goal)}%"></i></div>
+    <p class="small muted">${el >= goal ? `Meta de ${f.goal} horas cumprida.` : `Faltam ${clock(goal - el + 59999)}. Termina ${time.format(f.start + goal)}.`} Início: ${time.format(f.start)}.</p>
+    <div class="row-btns" style="margin-top:12px"><button class="btn quiet" data-act="fastEdit">Ajustar início</button><button class="btn" data-act="fastStop">Encerrar jejum</button></div></section>`;
+}
+export function tickFasting() {
+  const el = document.getElementById('fasting');
+  if (el) el.outerHTML = fastingCard();
+}
+
+/* ---------- Diário ---------- */
+export async function diaryView() {
+  const day = state.day;
+  const { goals } = load('profile');
+  const from = addDays(day < addDays(today(), -29) ? day : today(), day < addDays(today(), -29) ? -15 : -29);
+  const strip = Array.from({ length: 30 }, (_, i) => addDays(from, i));
+  const [meals, logged] = await Promise.all([
+    db.meals.where('date').equals(day).toArray(), db.meals.where('date').between(strip[0], strip.at(-1), true, true).uniqueKeys(),
+  ]);
+  const has = new Set(logged);
+  const wd = new Intl.DateTimeFormat('pt-BR', { weekday: 'short' });
+  const t = sumMeals(meals);
+  return html`
+  <header class="top"><h1>Diário</h1><input type="date" data-change="pickDay" value="${day}" max="${today()}" aria-label="Ir para a data" style="width:auto"></header>
+  <div class="days" role="group" aria-label="Escolher dia">${strip.map((d) => html`<button data-act="day" data-day="${d}" class="${has.has(d) && 'has'}" aria-pressed="${d === day}" aria-label="${dayLabel(d)}${has.has(d) ? ', com registros' : ''}">${wd.format(parseDay(d)).replace('.', '')}<b>${parseDay(d).getDate()}</b><i class="dot"></i></button>`)}</div>
+  ${meals.length === 0 && html`<p class="empty">Nenhuma refeição registrada ${dayLabel(day) === 'hoje' || dayLabel(day) === 'ontem' ? dayLabel(day) : `em ${dayLabel(day)}`}. Toque em + para adicionar.</p>`}
+  ${MEALS.map(([k, label]) => {
+    const items = meals.filter((m) => m.meal === k);
+    return items.length > 0 && html`<section><div class="group-head"><h2>${label}</h2><span class="muted small">${n0(sumMeals(items).calories)} kcal</span></div>
+    <ul class="list">${items.map((m) => html`<li class="swipe"><button class="row" data-act="editMeal" data-kind="meals" data-id="${m.id}">
+      <span class="grow"><span class="title">${m.food_name}</span><span class="meta">${m.quantity_g ? `${n1(m.quantity_g)} g` : 'Entrada rápida'}</span></span><span>${n0(m.calories)} kcal</span></button></li>`)}</ul></section>`;
+  })}
+  ${meals.length > 0 && html`<footer class="card day-total"><div><b>Total do dia</b><br><span class="small muted">C ${n0(t.carbs)} g · G ${n0(t.fat)} g · P ${n0(t.protein)} g</span></div>
+    <div class="right"><b>${n0(t.calories)} kcal</b><br><span class="small muted">de ${n0(goals.calories)}</span></div></footer>`}`;
+}
+export function afterDiary(root) {
+  const strip = root.querySelector('.days'); const on = strip.querySelector('[aria-pressed=true]');
+  if (on) strip.scrollLeft = on.offsetLeft - strip.clientWidth / 2 + 24;
+}
+
+/* ---------- Registro ---------- */
+let current = null; // alimento aberto no painel de quantidade
+let shown = new Map(); // resultados na tela, por chave
+let timer; let abort; let searchTurn = 0;
+const mealDate = () => (location.hash === '#diario' ? state.day : today());
+
+const foodRow = (f) => {
+  shown.set(f.key, f);
+  return html`<li><button class="row" data-act="pickFood" data-key="${f.key}"><span class="grow"><span class="title">${f.name}</span>
+  <span class="meta">${f.brand && `${f.brand} · `}C ${n1(f.carbs)} · G ${n1(f.fat)} · P ${n1(f.protein)} g</span></span>
+  ${f.favorite && html`<span class="star" aria-pressed="true" title="Favorito">${icon('star')}</span>`}<span class="right">${n0(f.calories)}<span class="meta">kcal/100 g</span></span></button></li>`;
+};
+
+async function showLocal(box, q) {
+  const mine = ++searchTurn;
+  const list = await localFoods(q);
+  if (mine !== searchTurn) return; // chegou uma busca mais nova
+  const fav = list.filter((f) => f.favorite); const rest = list.filter((f) => !f.favorite);
+  box.innerHTML = html`${fav.length > 0 && html`<h3>Favoritos</h3><ul class="list">${fav.map(foodRow)}</ul>`}
+    ${rest.length > 0 && html`<h3 style="margin-top:12px">Recentes</h3><ul class="list">${rest.map(foodRow)}</ul>`}
+    ${!list.length && !q && html`<p class="empty">Digite pelo menos 3 letras. Os alimentos que você usar ficam salvos aqui, inclusive offline.</p>`}`;
+}
+
+export function onFoodSearch(input) {
+  const q = input.value.trim(); const local = document.getElementById('local'); const box = document.getElementById('remote');
+  clearTimeout(timer); abort?.abort(); box.innerHTML = '';
+  showLocal(local, q);
+  if (q.length < 3) return;
+  box.innerHTML = html`<p class="muted" role="status">Buscando…</p>`;
+  timer = setTimeout(async () => {
+    abort = new AbortController(); const mine = abort;
+    try {
+      const { foods, failed } = await searchFoods(q, mine.signal);
+      if (mine.signal.aborted || !box.isConnected) return;
+      const saved = new Set((await localFoods(q)).map((f) => f.key));
+      const fresh = foods.filter((f) => !saved.has(f.key));
+      box.innerHTML = fresh.length ? html`<h3 style="margin-top:12px">Resultados</h3><ul class="list">${fresh.map(foodRow)}</ul>`
+        : failed ? html`<p class="empty">A busca online não respondeu. Verifique a conexão e tente de novo em um minuto, ou use a entrada rápida.</p>`
+          : foods.length ? '' : html`<p class="empty">Nada encontrado para “${q}”. Tente outro nome ou crie o alimento.</p>`;
+    } catch { /* busca substituída por outra */ }
+  }, 500);
+}
+
+function foodSheet() {
+  const f = current; const m = f.editing;
+  openSheet(f.name, html`<form data-form="saveMeal" class="stack">
+    <div style="display:flex;align-items:center;gap:12px"><p class="grow small muted">${f.brand && html`${f.brand}<br>`}Por 100 g: ${n0(f.calories)} kcal, C ${n1(f.carbs)} g, G ${n1(f.fat)} g, P ${n1(f.protein)} g${f.fiber !== null && f.fiber !== undefined && `, fibras ${n1(f.fiber)} g`}${f.source && html`<br>Fonte: ${f.source}`}</p>
+    ${f.key && html`<button type="button" class="icon-btn star" data-act="favorite" aria-pressed="${Boolean(f.favorite)}" aria-label="Favorito">${icon('star')}</button>`}</div>
+    ${field('Quantidade', 'qty', n1(m?.quantity_g ?? 100).replace(/\./g, ''), { mode: 'decimal', suffix: 'gramas', required: true, auto: true })}
+    <div class="preview" id="preview" aria-live="polite">${preview(m?.quantity_g ?? 100)}</div>
+    ${select('Refeição', 'meal', MEALS, m?.meal ?? guessMeal())}
+    <p class="error" role="alert"></p>
+    <button class="btn block">${m ? 'Salvar alterações' : 'Adicionar ao diário'}</button>
+    ${m && html`<button type="button" class="btn danger block" data-act="deleteItem" data-kind="meals" data-id="${m.id}">Excluir</button>`}
+  </form>`, m ? {} : { back: 'openSearch' });
+}
+const preview = (g) => { const p = portion(current, g); return html`<div><b>${n0(p.calories)}</b><span>kcal</span></div><div><b>${n1(p.carbs)}</b><span>Carbs g</span></div><div><b>${n1(p.fat)}</b><span>Gord. g</span></div><div><b>${n1(p.protein)}</b><span>Prot. g</span></div>`; };
+export const onQty = (input) => { const g = parseNum(input.value); document.getElementById('preview').innerHTML = preview(g > 0 ? g : 0); };
+
+function quickSheet(m) {
+  openSheet(m ? 'Editar entrada' : 'Entrada rápida', html`<form data-form="saveQuick" data-id="${m?.id}" class="stack">
+    ${field('Nome', 'name', m?.food_name, { required: true, auto: true })}
+    ${field('Calorias', 'calories', m?.calories, { mode: 'decimal', suffix: 'kcal', required: true })}
+    <div class="three-col">${field('Carbs', 'carbs', m && n1(m.carbs), { mode: 'decimal', suffix: 'g' })}${field('Gordura', 'fat', m && n1(m.fat), { mode: 'decimal', suffix: 'g' })}${field('Proteína', 'protein', m && n1(m.protein), { mode: 'decimal', suffix: 'g' })}</div>
+    ${select('Refeição', 'meal', MEALS, m?.meal ?? guessMeal())}<p class="error" role="alert"></p>
+    <button class="btn block">${m ? 'Salvar alterações' : 'Adicionar ao diário'}</button>
+    ${m && html`<button type="button" class="btn danger block" data-act="deleteItem" data-kind="meals" data-id="${m.id}">Excluir</button>`}</form>`, m ? {} : { back: 'openAdd' });
+}
+
+/** Lê calorias e macros de um formulário; macros vazios valem zero. */
+function readMacros(d) {
+  const r = {};
+  for (const k of ['calories', 'carbs', 'fat', 'protein']) {
+    const raw = d.get(k); const v = raw.trim() ? parseNum(raw) : k === 'calories' ? null : 0;
+    if (v === null || v < 0) return null;
+    r[k] = k === 'calories' ? Math.round(v) : round1(v);
+  }
+  return r;
+}
+
+export const actions = {
+  openAdd: () => openSheet('Registrar refeição', html`<ul class="list">
+    ${[['openSearch', 'search', 'Buscar alimento', 'Pelo nome, no Open Food Facts'], ['openBarcode', 'barcode', 'Código de barras', 'Digite o número da embalagem'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
+    <p class="small muted" style="padding-top:12px">Data do registro: ${dayLabel(mealDate())}</p>`),
+  openSearch: async () => {
+    shown = new Map();
+    openSheet('Buscar alimento', html`<input type="search" data-input="foodSearch" placeholder="Ex.: iogurte natural" aria-label="Nome do alimento" autocomplete="off" enterkeyhint="search" autofocus>
+      <button class="link" data-act="openCustomFood">Criar alimento</button><div id="local"></div><div id="remote"></div>`, { back: 'openAdd' });
+    await showLocal(document.getElementById('local'), '');
+  },
+  openCustomFood: () => openSheet('Criar alimento', html`<form data-form="saveCustomFood" class="stack">
+    ${field('Nome', 'name', '', { required: true, auto: true })}${field('Marca', 'brand', '', { hint: 'Opcional' })}<p class="small muted">Valores por 100 g</p>
+    ${field('Calorias', 'calories', '', { mode: 'decimal', suffix: 'kcal', required: true })}
+    <div class="three-col">${field('Carbs', 'carbs', '', { mode: 'decimal', suffix: 'g' })}${field('Gordura', 'fat', '', { mode: 'decimal', suffix: 'g' })}${field('Proteína', 'protein', '', { mode: 'decimal', suffix: 'g' })}</div>
+    <p class="error" role="alert"></p><button class="btn block">Criar e escolher quantidade</button></form>`, { back: 'openSearch' }),
+  openBarcode: () => openSheet('Código de barras', html`<form data-form="barcode" class="stack">
+    ${field('Número do código', 'code', '', { mode: 'numeric', required: true, auto: true, hint: 'De 8 a 14 dígitos, sem espaços' })}
+    <p class="error" role="alert"></p><button class="btn block">Buscar produto</button></form>`, { back: 'openAdd' }),
+  openQuick: () => quickSheet(),
+  pickFood: async (el) => { current = { ...(await db.foods.get(el.dataset.key) ?? shown.get(el.dataset.key)) }; foodSheet(); },
+  favorite: async (el) => {
+    current.favorite = !current.favorite;
+    const { editing, ...food } = current;
+    await rememberFood(food);
+    el.setAttribute('aria-pressed', current.favorite);
+    toast(current.favorite ? 'Salvo nos favoritos' : 'Removido dos favoritos');
+  },
+  editMeal: async (el) => {
+    const m = await db.meals.get(el.dataset.id);
+    if (!m) return;
+    if (!m.quantity_g) { quickSheet(m); return; }
+    const food = m.food_key && await db.foods.get(m.food_key);
+    const k = 100 / m.quantity_g; // sem o alimento em cache, reconstrói os valores por 100 g
+    current = food ? { ...food } : { name: m.food_name, calories: m.calories * k, carbs: m.carbs * k, fat: m.fat * k, protein: m.protein * k };
+    current.editing = m; foodSheet();
+  },
+  day: (el) => { state.day = el.dataset.day; return render(); },
+  water: async (el) => {
+    const ml = Number(el.dataset.ml); const date = today();
+    await addWater(date, ml); await render();
+    toast(`${ml} ml de água adicionados`, async () => { await addWater(date, -ml); await render(); });
+  },
+  openWater: async () => openSheet('Água de hoje', html`<form data-form="saveWater" class="stack">${field('Total bebido', 'ml', (await db.water.get(today()))?.ml ?? 0, { mode: 'numeric', suffix: 'ml', required: true, auto: true })}<p class="error" role="alert"></p><button class="btn block">Salvar total</button></form>`),
+  fastGoal: (el) => { save('fasting', { ...load('fasting'), goal: Number(el.dataset.h) }); return render(); },
+  fastStart: () => { save('fasting', { ...load('fasting'), start: Date.now() }); return render(); },
+  fastStop: async () => {
+    const f = load('fasting');
+    save('fasting', { ...f, start: null, last: { ms: Date.now() - f.start, goal: f.goal } }); await render();
+    toast(`Jejum encerrado: ${clock(Date.now() - f.start)}`, async () => { save('fasting', f); await render(); });
+  },
+  fastEdit: () => {
+    const d = new Date(load('fasting').start);
+    openSheet('Início do jejum', html`<form data-form="saveFast" class="stack">${field('Começou em', 'start', `${iso(d)}T${d.toTimeString().slice(0, 5)}`, { type: 'datetime-local', required: true })}<p class="error" role="alert"></p><button class="btn block">Salvar início</button></form>`);
+  },
+};
+
+export const forms = {
+  barcode: async (d, form) => {
+    const code = d.get('code').replace(/\D/g, '');
+    if (code.length < 8 || code.length > 14) return formError(form, 'O código precisa ter de 8 a 14 dígitos.');
+    const btn = form.querySelector('.btn'); btn.disabled = true; btn.textContent = 'Buscando…';
+    try {
+      const food = await findBarcode(code);
+      if (!form.isConnected) return;
+      if (food) { current = { ...food }; foodSheet(); return; }
+      formError(form, 'Produto não encontrado ou sem tabela nutricional. Use a entrada rápida.');
+    } catch { if (form.isConnected) formError(form, 'O Open Food Facts não respondeu. Verifique a conexão e tente de novo.'); }
+    btn.disabled = false; btn.textContent = 'Buscar produto';
+  },
+  saveMeal: async (d, form) => {
+    const g = parseNum(d.get('qty'));
+    if (!(g > 0 && g <= 10000)) return formError(form, 'Informe uma quantidade entre 1 e 10.000 gramas.');
+    const { editing, ...food } = current;
+    await db.meals.put({ ...editing, id: editing?.id ?? uuid(), date: editing?.date ?? mealDate(), meal: d.get('meal'), food_name: food.name, food_key: food.key ?? null, quantity_g: g, ...portion(food, g) });
+    if (food.key) await rememberFood(food);
+    closeSheet(); await render(); toast(editing ? 'Registro atualizado' : `${food.name} adicionado`);
+  },
+  saveQuick: async (d, form) => {
+    const v = readMacros(d); const name = d.get('name').trim();
+    if (!name || !v) return formError(form, 'Preencha o nome e use só números nas calorias e nos macros.');
+    const old = form.dataset.id && await db.meals.get(form.dataset.id);
+    await db.meals.put({ id: old?.id ?? uuid(), date: old?.date ?? mealDate(), meal: d.get('meal'), food_name: name, quantity_g: null, ...v });
+    closeSheet(); await render(); toast(old ? 'Registro atualizado' : `${name} adicionado`);
+  },
+  saveCustomFood: async (d, form) => {
+    const v = readMacros(d); const name = d.get('name').trim();
+    if (!name || !v) return formError(form, 'Preencha o nome e use só números nas calorias e nos macros.');
+    current = await rememberFood({ key: `custom:${uuid()}`, name, brand: d.get('brand').trim(), ...v, fiber: null, custom: true });
+    foodSheet();
+  },
+  saveWater: async (d, form) => {
+    const ml = parseNum(d.get('ml'));
+    if (ml === null || ml < 0 || ml > 20000) return formError(form, 'Informe um valor entre 0 e 20.000 ml.');
+    await db.water.put({ date: today(), ml: Math.round(ml) }); closeSheet(); await render();
+  },
+  saveFast: async (d, form) => {
+    const start = new Date(d.get('start')).getTime();
+    if (!(start <= Date.now())) return formError(form, 'O início não pode estar no futuro.');
+    save('fasting', { ...load('fasting'), start }); closeSheet(); await render();
+  },
+};

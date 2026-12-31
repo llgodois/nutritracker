@@ -1,0 +1,32 @@
+// Arquivos do app: rede primeiro (até 3 s), cache como reserva. As APIs externas não passam por aqui.
+const CACHE = 'nutritracker-v1';
+const SHELL = [
+  './', 'css/app.css', 'manifest.webmanifest', 'data/exercises.json',
+  'js/theme.js', 'js/app.js', 'js/ui.js', 'js/db.js', 'js/calc.js', 'js/foods.js', 'js/exercises.js', 'js/charts.js',
+  'js/view-food.js', 'js/view-weight.js', 'js/view-workout.js', 'js/view-profile.js',
+  'vendor/dexie.min.js', 'vendor/chart.umd.min.js', 'vendor/inter.woff2',
+  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
+];
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys()
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('nutritracker-') && k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const { request } = e;
+  if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
+  const cached = () => caches.match(request.mode === 'navigate' ? './' : request, { ignoreSearch: true });
+  const network = fetch(request).then(async (res) => {
+    if (res.ok) await (await caches.open(CACHE)).put(request.mode === 'navigate' ? './' : request, res.clone());
+    return res;
+  });
+  e.waitUntil(network.catch(() => {}));
+  e.respondWith((async () => {
+    const slow = new Promise((ok) => setTimeout(ok, 3000));
+    const first = await Promise.race([network.catch(() => null), slow]);
+    return first || (await cached()) || network;
+  })());
+});

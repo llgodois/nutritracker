@@ -1,0 +1,120 @@
+// Regras de negócio puras (sem DOM, sem banco): fáceis de testar.
+const pad = (n) => String(n).padStart(2, '0');
+export const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const today = () => iso(new Date());
+export const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+export const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return iso(d); };
+export const weekStart = (s) => addDays(s, -((parseDay(s).getDay() + 6) % 7)); // segunda-feira
+export const round1 = (n) => Math.round(n * 10) / 10;
+
+/** Aceita "83,4", "83.4" e "1.234,5". Devolve null quando não é um número. */
+export function parseNum(v) {
+  let s = String(v ?? '').trim();
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+const KG_PER_LB = 0.45359237;
+export const toUnit = (kg, unit) => (unit === 'lb' ? kg / KG_PER_LB : kg);
+export const toKg = (v, unit) => (unit === 'lb' ? v * KG_PER_LB : v);
+
+export const portion = (food, grams) => {
+  const f = grams / 100;
+  return {
+    calories: Math.round(food.calories * f),
+    carbs: round1(food.carbs * f), fat: round1(food.fat * f), protein: round1(food.protein * f),
+  };
+};
+
+export const sumMeals = (meals) => meals.reduce((t, m) => ({
+  calories: t.calories + m.calories, carbs: t.carbs + m.carbs, fat: t.fat + m.fat, protein: t.protein + m.protein,
+}), { calories: 0, carbs: 0, fat: 0, protein: 0 });
+
+export const ACTIVITY = {
+  sedentario: ['Sedentário', 1.2], leve: ['Leve', 1.375], moderado: ['Moderado', 1.55],
+  ativo: ['Ativo', 1.725], muito_ativo: ['Muito ativo', 1.9],
+};
+
+/** Mifflin-St Jeor x atividade, ajustado pelo objetivo. Macros em 60/25/15, a proporção das metas padrão. */
+export function calcGoals({ sex, age, height, activity, objective }, kg) {
+  const bmr = 10 * kg + 6.25 * height - 5 * age + (sex === 'M' ? 5 : -161);
+  const delta = { perder: -500, ganhar: 300 }[objective] ?? 0;
+  const floor = sex === 'M' ? 1500 : 1200;
+  const calories = Math.max(floor, Math.round(bmr * ACTIVITY[activity][1] + delta));
+  return {
+    calories,
+    carbs: Math.round((calories * 0.6) / 4), fat: Math.round((calories * 0.25) / 9),
+    protein: Math.round((calories * 0.15) / 4), water: Math.round((kg * 35) / 100) * 100,
+  };
+}
+
+// MET: Compendium of Physical Activities (valores de intensidade geral/moderada).
+export const CARDIO = {
+  corrida: ['Corrida', 8.3], caminhada: ['Caminhada', 3.5], bike: ['Bike', 7.5], natacao: ['Natação', 5.8],
+  eliptico: ['Elíptico', 5], remo: ['Remo', 7], corda: ['Pular corda', 11.8], escada: ['Escada', 9], outro: ['Outro cardio', 5],
+};
+const TYPE_MET = { musculacao: 3.5, funcional: 4.3, outro: 4 };
+export const burned = (type, activity, minutes, kg) =>
+  Math.round((type === 'cardio' ? CARDIO[activity][1] : TYPE_MET[type]) * kg * (minutes / 60));
+
+export const volume = (w) => (w.exercises ?? []).reduce(
+  (t, e) => t + e.sets.reduce((s, x) => s + x.reps * x.weight_kg, 0), 0);
+
+/** Percorre os treinos em ordem e marca onde cada recorde de carga foi batido. A 1ª vez é só referência. */
+export function personalRecords(workouts) {
+  const best = new Map();
+  const byWorkout = new Map();
+  const sorted = [...workouts].sort((a, b) => `${a.date}${a.time ?? ''}`.localeCompare(`${b.date}${b.time ?? ''}`));
+  for (const w of sorted) {
+    const top = new Map();
+    for (const e of w.exercises ?? []) for (const s of e.sets) {
+      if (s.weight_kg > (top.get(e.name)?.weight_kg ?? 0)) top.set(e.name, s);
+    }
+    for (const [name, s] of top) {
+      const prev = best.get(name);
+      if (prev && s.weight_kg <= prev.weight_kg) continue;
+      best.set(name, { name, weight_kg: s.weight_kg, reps: s.reps, date: w.date });
+      if (prev) byWorkout.set(w.id, [...(byWorkout.get(w.id) ?? []), name]);
+    }
+  }
+  return { best, byWorkout };
+}
+
+/** Dias seguidos com registro. Hoje ainda vazio não quebra a sequência. */
+export function streak(dates, now = today()) {
+  const set = new Set(dates);
+  let day = set.has(now) ? now : addDays(now, -1);
+  let n = 0;
+  while (set.has(day)) { n++; day = addDays(day, -1); }
+  return n;
+}
+
+/** Média dos dias registrados e quantos ficaram a até 10% da meta. */
+export function weekSummary(meals, goal, now = today()) {
+  const from = addDays(now, -6);
+  const days = new Map();
+  for (const m of meals) if (m.date >= from && m.date <= now) days.set(m.date, (days.get(m.date) ?? 0) + m.calories);
+  const totals = [...days.values()];
+  return {
+    days: totals.length,
+    average: totals.length ? Math.round(totals.reduce((a, b) => a + b, 0) / totals.length) : 0,
+    onTarget: totals.filter((c) => Math.abs(c - goal) <= goal * 0.1).length,
+  };
+}
+
+/** Soma por semana, das mais antigas para a atual, incluindo semanas vazias. */
+export function perWeek(workouts, value, weeks = 8, now = today()) {
+  const first = addDays(weekStart(now), -7 * (weeks - 1));
+  const out = Array.from({ length: weeks }, (_, i) => ({ week: addDays(first, 7 * i), value: 0 }));
+  const idx = new Map(out.map((w) => [w.week, w]));
+  for (const w of workouts) { const slot = idx.get(weekStart(w.date)); if (slot) slot.value += value(w); }
+  return out;
+}
+
+export const normalize = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const matches = (query, text) => {
+  const t = normalize(text);
+  return normalize(query).split(/\s+/).filter(Boolean).every((w) => t.includes(w));
+};

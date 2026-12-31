@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://world.openfoodfacts.org https://api.nal.usda.gov https://wger.de">
+<title>NutriTracker</title>
+<meta name="description" content="Alimentação, peso e treinos em um só lugar. Funciona offline e guarda tudo no seu aparelho.">
+<meta name="theme-color" content="#1a1a1a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="css/app.css">
+<script src="js/theme.js"></script>
+<script defer src="vendor/dexie.min.js"></script>
+<script defer src="vendor/chart.umd.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<main id="view" tabindex="-1"></main>
+<button id="fab" data-act="openAdd" aria-label="Registrar refeição" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<nav id="tabs" aria-label="Navegação principal"></nav>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<div id="toast" role="status" popover="manual"></div>
+<noscript>O NutriTracker precisa de JavaScript para funcionar.</noscript>
+</body>
+</html>

@@ -1,0 +1,88 @@
+// Open Food Facts (principal) e USDA FoodData Central (reserva). Valores sempre por 100 g.
+import { round1, matches } from './calc.js';
+import { db } from './db.js';
+
+const OFF = 'https://world.openfoodfacts.org';
+const FIELDS = 'code,product_name,product_name_pt,brands,nutriments';
+const val = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
+
+export function fromOFF(p) {
+  const n = p?.nutriments ?? {};
+  const name = (p?.product_name_pt || p?.product_name || '').trim();
+  const kcal = n['energy-kcal_100g'] ?? (n['energy_100g'] !== undefined ? n['energy_100g'] / 4.184 : undefined);
+  if (!name || kcal === undefined || !p.code) return null;
+  return {
+    key: `off:${p.code}`, barcode: String(p.code), name,
+    brand: (Array.isArray(p.brands) ? p.brands.join(', ') : p.brands ?? '').trim(),
+    calories: Math.round(val(kcal)), carbs: round1(val(n.carbohydrates_100g)), fat: round1(val(n.fat_100g)),
+    protein: round1(val(n.proteins_100g)), fiber: n.fiber_100g === undefined ? null : round1(val(n.fiber_100g)),
+    source: 'Open Food Facts',
+  };
+}
+
+export function fromUSDA(f) {
+  const get = (...ids) => f.foodNutrients?.find((x) => ids.includes(x.nutrientId) && x.value !== undefined)?.value;
+  const kcal = get(1008) ?? get(2047, 2048);
+  if (kcal === undefined) return null;
+  return {
+    key: `usda:${f.fdcId}`, name: f.description, brand: f.brandOwner ?? '',
+    calories: Math.round(val(kcal)), carbs: round1(val(get(1005))), fat: round1(val(get(1004))),
+    protein: round1(val(get(1003))), fiber: get(1079) === undefined ? null : round1(val(get(1079))),
+    source: 'USDA',
+  };
+}
+
+async function getJSON(url, signal) {
+  const res = await fetch(url, { signal: AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(12000)].filter(Boolean)) : signal });
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+  return res.json();
+}
+
+const memory = new Map();
+const searchOFF = async (q, signal) => {
+  const u = new URLSearchParams({
+    search_terms: q, search_simple: 1, action: 'process', json: 1, page_size: 24,
+    tagtype_0: 'countries', tag_contains_0: 'contains', tag_0: 'brazil', fields: FIELDS,
+  });
+  return ((await getJSON(`${OFF}/cgi/search.pl?${u}`, signal)).products ?? []).map(fromOFF).filter(Boolean);
+};
+const searchUSDA = async (q, signal) => {
+  const u = new URLSearchParams({ query: q, api_key: 'DEMO_KEY', pageSize: 20 });
+  return ((await getJSON(`https://api.nal.usda.gov/fdc/v1/foods/search?${u}`, signal)).foods ?? []).map(fromUSDA).filter(Boolean);
+};
+
+/** Devolve { foods, failed }: failed indica que alguma fonte não respondeu (offline, limite de uso). */
+export async function searchFoods(q, signal) {
+  const key = q.trim().toLowerCase();
+  if (memory.has(key)) return { foods: memory.get(key), failed: false };
+  let failed = false;
+  for (const source of [searchOFF, searchUSDA]) {
+    try {
+      const foods = await source(key, signal);
+      if (foods.length) { memory.set(key, foods); return { foods, failed: false }; }
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      failed = true;
+    }
+  }
+  return { foods: [], failed };
+}
+
+export async function findBarcode(code) {
+  const saved = await db.foods.where('barcode').equals(code).first();
+  if (saved) return saved;
+  try {
+    const data = await getJSON(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`);
+    const food = data.product && fromOFF({ code, ...data.product });
+    return food ? { ...food, barcode: code } : null;
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
+  }
+}
+
+export async function localFoods(q = '') {
+  const all = await db.foods.orderBy('usedAt').reverse().toArray();
+  const hit = q ? all.filter((f) => matches(q, `${f.name} ${f.brand ?? ''}`)) : all;
+  return hit.sort((a, b) => Number(b.favorite) - Number(a.favorite));
+}
