@@ -75,8 +75,10 @@ const TYPE_MET = { musculacao: 3.5, funcional: 4.3, outro: 4 };
 export const burned = (type, activity, minutes, kg) =>
   Math.round((type === 'cardio' ? CARDIO[activity][1] : TYPE_MET[type]) * kg * (minutes / 60));
 
+// Aquecimento não conta para volume, recordes nem séries da semana.
+export const isWork = (s) => s.kind !== 'aquecimento';
 export const volume = (w) => (w.exercises ?? []).reduce(
-  (t, e) => t + e.sets.reduce((s, x) => s + x.reps * x.weight_kg, 0), 0);
+  (t, e) => t + e.sets.filter(isWork).reduce((s, x) => s + x.reps * x.weight_kg, 0), 0);
 
 /** Percorre os treinos em ordem e marca onde cada recorde de carga foi batido. A 1ª vez é só referência. */
 export function personalRecords(workouts) {
@@ -85,7 +87,7 @@ export function personalRecords(workouts) {
   const sorted = [...workouts].sort((a, b) => `${a.date}${a.time ?? ''}`.localeCompare(`${b.date}${b.time ?? ''}`));
   for (const w of sorted) {
     const top = new Map();
-    for (const e of w.exercises ?? []) for (const s of e.sets) {
+    for (const e of w.exercises ?? []) for (const s of e.sets.filter(isWork)) {
       if (s.weight_kg > (top.get(e.name)?.weight_kg ?? 0)) top.set(e.name, s);
     }
     for (const [name, s] of top) {
@@ -96,6 +98,47 @@ export function personalRecords(workouts) {
     }
   }
   return { best, byWorkout };
+}
+
+/** 1RM estimado (Epley). Acima de 12 repetições a estimativa deixa de ser confiável. */
+export const oneRepMax = ({ reps, weight_kg: kg }) => (kg > 0 && reps >= 1 && reps <= 12 ? (reps === 1 ? kg : kg * (1 + reps / 30)) : 0);
+export const best1rm = (sets) => Math.max(0, ...sets.filter(isWork).map(oneRepMax));
+
+/**
+ * Progressão: completou todas as repetições planejadas na última vez, sobe a carga; senão, mantém.
+ * target são as séries do treino salvo; prev, as séries feitas da última vez.
+ */
+export function suggestLoad(target, prev, unit = 'kg') {
+  const main = (list) => (list ?? []).filter((s) => isWork(s) && s.kind !== 'drop');
+  const plan = main(target); const done = main(prev);
+  const top = toUnit(Math.max(0, ...done.map((s) => s.weight_kg)), unit);
+  if (!plan.length || plan.some((s) => !s.reps) || !done.length || !top) return null;
+  const up = done.length >= plan.length && plan.every((s, i) => done[i].reps >= s.reps);
+  const step = unit === 'lb' ? (top < 45 ? 2.5 : 5) : top < 20 ? 1 : 2.5;
+  return { up, step, load: up ? top + step : top };
+}
+
+const GROUP_OF = {
+  Peito: 'Peito', Dorsais: 'Costas', 'Meio das costas': 'Costas', Lombar: 'Costas', Trapézio: 'Costas', Costas: 'Costas',
+  Ombros: 'Ombros', Pescoço: 'Ombros', Bíceps: 'Bíceps', Antebraços: 'Bíceps', Tríceps: 'Tríceps', Abdômen: 'Abdômen',
+  Quadríceps: 'Pernas', 'Posterior de coxa': 'Pernas', Glúteos: 'Pernas', Panturrilhas: 'Pernas', Abdutores: 'Pernas', Adutores: 'Pernas', Pernas: 'Pernas',
+};
+/** Séries por grupo muscular nesta semana e na média das 4 semanas anteriores. */
+export function setsByMuscle(workouts, now = today()) {
+  const start = weekStart(now); const from = addDays(start, -28);
+  const out = new Map(['Peito', 'Costas', 'Ombros', 'Bíceps', 'Tríceps', 'Pernas', 'Abdômen'].map((g) => [g, { group: g, now: 0, before: 0 }]));
+  for (const w of workouts) if (w.date >= from && w.date <= now) for (const e of w.exercises ?? []) {
+    const slot = out.get(GROUP_OF[e.muscle]);
+    if (slot) slot[w.date >= start ? 'now' : 'before'] += e.sets.filter(isWork).length;
+  }
+  return [...out.values()].map((g) => ({ ...g, before: round1(g.before / 4) }));
+}
+
+/** Anilhas de cada lado, da maior para a menor. rest é o que não dá para montar. */
+export function platesPerSide(totalLoad, bar, sizes) {
+  let side = Math.max(0, (totalLoad - bar) / 2); const plates = [];
+  for (const p of sizes) while (side >= p - 1e-6) { plates.push(p); side -= p; }
+  return { plates, rest: Math.round(side * 200) / 100 };
 }
 
 /** Séries de cada exercício na última vez em que ele foi feito. */

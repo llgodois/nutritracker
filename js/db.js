@@ -12,7 +12,7 @@ const DEFAULTS = {
     name: '', age: null, sex: 'M', height: null, activity: 'moderado', objective: 'manter', targetWeight: null,
     goals: { calories: 2408, carbs: 361, fat: 66, protein: 90, water: 1900 },
   },
-  settings: { unit: 'kg', theme: 'dark' },
+  settings: { unit: 'kg', theme: 'dark', rest: 90, bar: 20 },
   fasting: { goal: 16, start: null, last: null },
   currentWeight: null,
   draft: null,

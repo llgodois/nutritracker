@@ -10,6 +10,7 @@ const show = (v) => (v === null || v === undefined ? '' : String(v).replace('.',
 const servingRow = (r, n) => ({ food_name: r.name, recipe_id: r.id, servings: n, ...recipeServing(r, n) });
 
 let draft = null;
+const onSameSheet = () => Boolean(document.querySelector('#sheet [data-form=saveRecipe]'));
 const keep = () => { if (!draft.id) save('draftRecipe', draft); }; // edições só valem ao salvar
 
 const asRecipe = () => ({
@@ -31,7 +32,7 @@ function recipeSheet() {
     <button type="button" class="btn quiet block" data-act="addIngredient">${icon('plus')}Adicionar ingrediente</button>
     <div id="recipe-sum" aria-live="polite">${summary()}</div>
     <p class="error" role="alert"></p><button class="btn block">Salvar marmita</button>
-    <button type="button" class="btn danger block" data-act="${draft.id ? 'deleteItem' : 'discardRecipe'}" data-kind="recipes" data-id="${draft.id}">${draft.id ? 'Excluir marmita' : 'Descartar'}</button></form>`, { back: 'openRecipes' });
+    <button type="button" class="btn danger block" data-act="${draft.id ? 'deleteItem' : 'discardRecipe'}" data-kind="recipes" data-id="${draft.id}">${draft.id ? 'Excluir marmita' : 'Descartar'}</button></form>`, { back: 'openRecipes', keepScroll: onSameSheet() });
 }
 
 export function onRecipeInput(el) {

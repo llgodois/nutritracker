@@ -32,20 +32,22 @@ const P = {
   pencil: '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>',
   box: '<path d="M3 9h18l-1.5 9a2 2 0 0 1-2 1.700H6.500a2 2 0 0 1-2-1.700zM2.5 9l2-4h15l2 4M12 9v10"/>',
   repeat: '<path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/>',
+  check: '<path d="M5 12.5 10 17.5 19.5 7"/>',
   trophy: '<path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4.500c0 3 1.5 4.5 3.5 4.500M16 6h3.500c0 3-1.5 4.5-3.5 4.500M12 14v4M8.5 20h7"/>',
 };
 export const icon = (name, cls = '') => new Safe(`<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`);
 
 const dlg = () => document.getElementById('sheet');
-export function openSheet(title, body, { back } = {}) {
-  const d = dlg();
+export function openSheet(title, body, { back, keepScroll } = {}) {
+  const d = dlg(); const scroll = keepScroll ? d.querySelector('.sheet-body')?.scrollTop ?? 0 : 0;
   d.innerHTML = html`<header class="sheet-head">
     ${back && html`<button class="icon-btn" data-act="${back}" aria-label="Voltar">${icon('back')}</button>`}
     <h2 id="sheet-title">${title}</h2>
     <button class="icon-btn" data-act="closeSheet" aria-label="Fechar">${icon('close')}</button>
   </header><div class="sheet-body">${body}</div>`;
   if (!d.open) d.showModal();
-  d.querySelector('.sheet-body').scrollTop = 0;
+  d.dispatchEvent(new Event('sheet'));
+  d.querySelector('.sheet-body').scrollTop = scroll;
   d.querySelector('[autofocus]')?.focus();
 }
 export const closeSheet = () => dlg().open && dlg().close();

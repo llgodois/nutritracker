@@ -63,3 +63,21 @@ test('marmita: divide a panela em porções', () => {
   assert.equal(c.recipeServing({ ...r, cooked_g: 800 }, 2).quantity_g, 400);
   assert.equal(c.recipeServing({ ...r, items: [{ ...r.items[0], fiber: null }] }).fiber, null);
 });
+test('aquecimento não conta; 1RM; anilhas', () => {
+  const w = { id: 'x', date: '2026-12-31', exercises: [{ name: 'Supino', muscle: 'Peito', sets: [{ kind: 'aquecimento', reps: 10, weight_kg: 200 }, { reps: 10, weight_kg: 60 }] }] };
+  assert.equal(c.volume(w), 600);
+  assert.equal(c.personalRecords([w]).best.get('Supino').weight_kg, 60);
+  assert.equal(c.best1rm(w.exercises[0].sets), 80);
+  assert.equal(c.oneRepMax({ reps: 20, weight_kg: 50 }), 0);
+  assert.deepEqual(c.setsByMuscle([w], '2026-12-31')[0], { group: 'Peito', now: 1, before: 0 });
+  assert.deepEqual(c.platesPerSide(82.5, 20, [25, 20, 15, 10, 5, 2.5, 1.25]), { plates: [25, 5, 1.25], rest: 0 });
+  assert.equal(c.platesPerSide(61, 20, [20, 10, 1.25]).rest, 1);
+});
+test('sugestão de carga', () => {
+  const plan = [{ reps: 10, weight_kg: 0 }, { reps: 10, weight_kg: 0 }]; const did = (a, b, kg = 60) => [{ kind: 'aquecimento', reps: 5, weight_kg: 30 }, { reps: a, weight_kg: kg }, { reps: b, weight_kg: kg }];
+  assert.deepEqual(c.suggestLoad(plan, did(10, 11)), { up: true, step: 2.5, load: 62.5 });
+  assert.deepEqual(c.suggestLoad(plan, did(10, 8)), { up: false, step: 2.5, load: 60 });
+  assert.equal(c.suggestLoad(plan, did(10, 10, 12)).load, 13);
+  assert.equal(c.suggestLoad([{ reps: null, weight_kg: 0 }], did(10, 10)), null);
+  assert.equal(c.suggestLoad(plan, undefined), null);
+});

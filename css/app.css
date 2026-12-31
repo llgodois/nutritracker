@@ -109,3 +109,12 @@ dialog[open] { display: flex; flex-direction: column; animation: up .25s ease-ou
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .ing { display: flex; align-items: center; gap: 8px; padding: 6px 0; } .ing .title { flex: 1; min-width: 0; overflow-wrap: anywhere; } .ing-g { display: flex; align-items: center; gap: 6px; } .ing-g input { width: 84px; text-align: right; }
 .qty-col { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; }
+.set { grid-template-columns: 44px 1fr 1fr 44px; } .set.done input { background: color-mix(in srgb, var(--accent) 22%, var(--field)); }
+.kind { position: relative; display: grid; place-items: center; height: 44px; border-radius: 10px; background: var(--field); font-weight: 600; } .kind select { position: absolute; inset: 0; opacity: 0; min-height: 0; padding: 0; cursor: pointer; } .kind:focus-within { outline: 2px solid var(--accent-text); }
+.kind.aquecimento { color: var(--carbs); } .kind.falha { color: var(--danger); } .kind.drop { color: var(--water); } [data-theme=light] .kind.aquecimento { color: #9a5b00; } [data-theme=light] .kind.drop { color: #1565c0; }
+.tick { background: var(--field); color: var(--text-2); } .tick[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+.quiet-link { color: var(--text-2); margin-left: 20px; }
+#rest { display: flex; align-items: center; gap: 12px; padding: 4px 16px; background: linear-gradient(var(--accent), var(--accent)) 0 0 / var(--p, 0%) 3px no-repeat, var(--field); } #rest b { font-size: 20px; } #rest button { font-weight: 600; text-align: center; }
+body > #rest { position: fixed; z-index: 7; left: 0; right: 0; bottom: calc(60px + env(safe-area-inset-bottom)); max-width: 480px; margin: 0 auto; } dialog > #rest { order: 9; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+.muscles li { display: grid; grid-template-columns: 72px 1fr 104px; gap: 10px; align-items: center; min-height: 36px; font-size: 14px; } .plates { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 20px; }
+.when > .stack { padding-top: 8px; }
