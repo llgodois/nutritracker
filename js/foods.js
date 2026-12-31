@@ -1,5 +1,5 @@
-// Open Food Facts (principal) e USDA FoodData Central (reserva). Valores sempre por 100 g.
-import { round1, matches } from './calc.js';
+// TACO (embutida), Open Food Facts (principal online) e USDA FoodData Central (reserva). Valores sempre por 100 g.
+import { round1, matches, searchTaco } from './calc.js';
 import { db } from './db.js';
 
 const OFF = 'https://world.openfoodfacts.org';
@@ -94,6 +94,13 @@ export async function findBarcode(code) {
     if (e.status === 404) return null;
     throw e;
   }
+}
+
+let taco;
+/** TACO: tabela embutida de comida brasileira, disponível offline. */
+export async function tacoFoods(q) {
+  taco ??= (await (await fetch('data/taco.json')).json()).map((f) => ({ ...f, brand: '', source: 'TACO, 4ª edição (NEPA/Unicamp)' }));
+  return searchTaco(taco, q);
 }
 
 export async function localFoods(q = '') {

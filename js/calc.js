@@ -118,3 +118,17 @@ export const matches = (query, text) => {
   const t = normalize(text);
   return normalize(query).split(/\s+/).filter(Boolean).every((w) => t.includes(w));
 };
+
+const STOP = new Set(['de', 'da', 'do', 'com', 'e', 'a', 'o', 'na', 'no']);
+/** Raiz simples: "moída" acha "moído", "ovos" acha "ovo". */
+const stem = (w) => { const s = w.length > 3 ? w.replace(/s$/, '') : w; return s.length > 4 ? s.replace(/[ao]$/, '') : s; };
+
+/** Busca na TACO: todas as palavras precisam aparecer; preparados vêm antes dos crus. */
+export function searchTaco(list, query, limit = 30) {
+  const words = normalize(query).split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w)).map(stem);
+  if (!words.length) return [];
+  const rank = (name) => (name.startsWith(words[0]) ? 0 : 2) + (/\bcru[as]?\b/.test(name) && !words.includes('cru') ? 1 : 0);
+  return list.map((f, i) => [f, i, normalize(f.name)])
+    .filter(([f, , name]) => { const tokens = `${name} ${normalize(f.alt)}`.split(/[^a-z0-9]+/); return words.every((w) => tokens.some((t) => t.startsWith(w))); })
+    .sort((a, b) => rank(a[2]) - rank(b[2]) || a[1] - b[1]).slice(0, limit).map(([f]) => f);
+}

@@ -2,7 +2,7 @@
 import { db, load, save, uuid, rememberFood, addWater } from './db.js';
 import { today, addDays, parseDay, parseNum, portion, sumMeals, streak, weekSummary, toUnit, iso, round1 } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
-import { searchFoods, localFoods, findBarcode } from './foods.js';
+import { searchFoods, localFoods, tacoFoods, findBarcode } from './foods.js';
 import { render, state } from './app.js';
 
 const MEALS = [['cafe_da_manha', 'Café da manhã'], ['almoco', 'Almoço'], ['lanche', 'Lanche'], ['jantar', 'Jantar'], ['outro', 'Outro']];
@@ -123,12 +123,14 @@ const foodRow = (f) => {
 
 async function showLocal(box, q) {
   const mine = ++searchTurn;
-  const list = await localFoods(q);
+  const [list, table] = await Promise.all([localFoods(q), q.length > 1 ? tacoFoods(q).catch(() => []) : []]);
   if (mine !== searchTurn) return; // chegou uma busca mais nova
+  const saved = new Set(list.map((f) => f.key)); const taco = table.filter((f) => !saved.has(f.key));
   const fav = list.filter((f) => f.favorite); const rest = list.filter((f) => !f.favorite);
   box.innerHTML = html`${fav.length > 0 && html`<h3>Favoritos</h3><ul class="list">${fav.map(foodRow)}</ul>`}
     ${rest.length > 0 && html`<h3 style="margin-top:12px">Recentes</h3><ul class="list">${rest.map(foodRow)}</ul>`}
-    ${!list.length && !q && html`<p class="empty">Digite pelo menos 3 letras. Os alimentos que você usar ficam salvos aqui, inclusive offline.</p>`}`;
+    ${taco.length > 0 && html`<h3 style="margin-top:12px">Comida brasileira (TACO)</h3><ul class="list">${taco.map(foodRow)}</ul>`}
+    ${!list.length && !q && html`<p class="empty">Digite o nome, por exemplo “arroz cozido” ou “frango grelhado”. Os alimentos que você usar ficam salvos aqui, inclusive offline.</p>`}`;
 }
 
 export function onFoodSearch(input) {
@@ -136,7 +138,7 @@ export function onFoodSearch(input) {
   clearTimeout(timer); abort?.abort(); box.innerHTML = '';
   showLocal(local, q);
   if (q.length < 3) return;
-  box.innerHTML = html`<p class="muted" role="status">Buscando…</p>`;
+  box.innerHTML = html`<p class="muted" role="status">Buscando produtos…</p>`;
   timer = setTimeout(async () => {
     abort = new AbortController(); const mine = abort;
     try {
@@ -144,9 +146,9 @@ export function onFoodSearch(input) {
       if (mine.signal.aborted || !box.isConnected) return;
       const saved = new Set((await localFoods(q)).map((f) => f.key));
       const fresh = foods.filter((f) => !saved.has(f.key));
-      box.innerHTML = fresh.length ? html`<h3 style="margin-top:12px">Resultados</h3><ul class="list">${fresh.map(foodRow)}</ul>`
-        : failed ? html`<p class="empty">A busca online não respondeu. Verifique a conexão e tente de novo em um minuto, ou use a entrada rápida.</p>`
-          : foods.length ? '' : html`<p class="empty">Nada encontrado para “${q}”. Tente outro nome ou crie o alimento.</p>`;
+      box.innerHTML = fresh.length ? html`<h3 style="margin-top:12px">Produtos</h3><ul class="list">${fresh.map(foodRow)}</ul>`
+        : failed ? html`<p class="empty">A busca online não respondeu. Verifique a conexão ou tente de novo em um minuto.</p>`
+          : foods.length || local.querySelector('.row') ? '' : html`<p class="empty">Nada encontrado para “${q}”. Tente outro nome ou crie o alimento.</p>`;
     } catch { /* busca substituída por outra */ }
   }, 500);
 }
@@ -190,11 +192,11 @@ function readMacros(d) {
 
 export const actions = {
   openAdd: () => openSheet('Registrar refeição', html`<ul class="list">
-    ${[['openSearch', 'search', 'Buscar alimento', 'Pelo nome, no Open Food Facts'], ['openBarcode', 'barcode', 'Código de barras', 'Digite o número da embalagem'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
+    ${[['openSearch', 'search', 'Buscar alimento', 'Comida caseira e produtos, pelo nome'], ['openBarcode', 'barcode', 'Código de barras', 'Digite o número da embalagem'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
     <p class="small muted" style="padding-top:12px">Data do registro: ${dayLabel(mealDate())}</p>`),
   openSearch: async () => {
     shown = new Map();
-    openSheet('Buscar alimento', html`<input type="search" data-input="foodSearch" placeholder="Ex.: iogurte natural" aria-label="Nome do alimento" autocomplete="off" enterkeyhint="search" autofocus>
+    openSheet('Buscar alimento', html`<input type="search" data-input="foodSearch" placeholder="Ex.: feijão cozido" aria-label="Nome do alimento" autocomplete="off" enterkeyhint="search" autofocus>
       <button class="link" data-act="openCustomFood">Criar alimento</button><div id="local"></div><div id="remote"></div>`, { back: 'openAdd' });
     await showLocal(document.getElementById('local'), '');
   },
