@@ -38,13 +38,28 @@ async function getJSON(url, signal) {
   return res.json();
 }
 
+const wait = (ms, signal) => new Promise((ok, no) => {
+  const t = setTimeout(ok, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); no(signal.reason); }, { once: true });
+});
+/** O Open Food Facts responde 503 quando está sobrecarregado; quase sempre a tentativa seguinte passa. */
+async function getWithRetry(url, signal) {
+  for (const pause of [1000, 2500]) {
+    try { return await getJSON(url, signal); } catch (e) {
+      if (!(e.status >= 500)) throw e;
+      await wait(pause, signal);
+    }
+  }
+  return getJSON(url, signal);
+}
+
 const memory = new Map();
 const searchOFF = async (q, signal) => {
   const u = new URLSearchParams({
     search_terms: q, search_simple: 1, action: 'process', json: 1, page_size: 24,
     tagtype_0: 'countries', tag_contains_0: 'contains', tag_0: 'brazil', fields: FIELDS,
   });
-  return ((await getJSON(`${OFF}/cgi/search.pl?${u}`, signal)).products ?? []).map(fromOFF).filter(Boolean);
+  return ((await getWithRetry(`${OFF}/cgi/search.pl?${u}`, signal)).products ?? []).map(fromOFF).filter(Boolean);
 };
 const searchUSDA = async (q, signal) => {
   const u = new URLSearchParams({ query: q, api_key: 'DEMO_KEY', pageSize: 20 });
@@ -59,7 +74,7 @@ export async function searchFoods(q, signal) {
   for (const source of [searchOFF, searchUSDA]) {
     try {
       const foods = await source(key, signal);
-      if (foods.length) { memory.set(key, foods); return { foods, failed: false }; }
+      if (foods.length) { if (!failed) memory.set(key, foods); return { foods, failed: false }; }
     } catch (e) {
       if (signal?.aborted) throw e;
       failed = true;
@@ -72,7 +87,7 @@ export async function findBarcode(code) {
   const saved = await db.foods.where('barcode').equals(code).first();
   if (saved) return saved;
   try {
-    const data = await getJSON(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`);
+    const data = await getWithRetry(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`);
     const food = data.product && fromOFF({ code, ...data.product });
     return food ? { ...food, barcode: code } : null;
   } catch (e) {
