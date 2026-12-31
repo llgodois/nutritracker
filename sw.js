@@ -1,5 +1,5 @@
 // Arquivos do app: rede primeiro (até 3 s), cache como reserva. As APIs externas não passam por aqui.
-const CACHE = 'nutritracker-v1';
+const CACHE = 'nutritracker-v2';
 const SHELL = [
   './', 'css/app.css', 'manifest.webmanifest', 'data/exercises.json', 'data/taco.json',
   'js/theme.js', 'js/app.js', 'js/ui.js', 'js/db.js', 'js/calc.js', 'js/foods.js', 'js/exercises.js', 'js/charts.js',
@@ -8,7 +8,7 @@ const SHELL = [
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
@@ -19,7 +19,8 @@ self.addEventListener('fetch', (e) => {
   const { request } = e;
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
   const cached = () => caches.match(request.mode === 'navigate' ? './' : request, { ignoreSearch: true });
-  const network = fetch(request).then(async (res) => {
+  // no-cache: confere com o servidor, para nunca misturar arquivos de versões diferentes do app
+  const network = fetch(request, { cache: 'no-cache' }).then(async (res) => {
     if (res.ok) await (await caches.open(CACHE)).put(request.mode === 'navigate' ? './' : request, res.clone());
     return res;
   });
