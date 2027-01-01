@@ -1,5 +1,5 @@
 // TACO (embutida), Open Food Facts (principal online) e USDA FoodData Central (reserva). Valores sempre por 100 g.
-import { round1, matches, searchTaco } from './calc.js';
+import { round1, matches, searchTaco, searchSimilar } from './calc.js';
 import { db } from './db.js';
 
 const OFF = 'https://world.openfoodfacts.org';
@@ -98,16 +98,21 @@ export async function findBarcode(code) {
   }
 }
 
-let taco;
-/** TACO: tabela embutida de comida brasileira, disponível offline. */
-const loadTaco = async () => (taco ??= (await (await fetch('data/taco.json')).json()).map((f) => ({ ...f, brand: '', source: 'TACO, 4ª edição (NEPA/Unicamp)' })));
-export const tacoFoods = async (q) => searchTaco(await loadTaco(), q);
+let tables;
+/** Tabelas embutidas de comida brasileira, disponíveis offline. A TACO vem antes por ser de análise própria. */
+const loadTables = () => (tables ??= Promise.all([['data/taco.json', 'TACO, 4ª edição (NEPA/Unicamp)'], ['data/pof.json', 'IBGE, POF 2008-2009']].map(async ([file, source]) =>
+  (await (await fetch(file)).json()).map((f) => ({ ...f, brand: '', source })))).then((t) => t.flat()).catch((e) => { tables = null; throw e; }));
+/** { foods, similar }: similar = true quando só achou alimentos parecidos. */
+export async function tableFoods(q) {
+  const all = await loadTables(); const foods = searchTaco(all, q);
+  return foods.length ? { foods, similar: false } : { foods: searchSimilar(all, q), similar: true };
+}
 
-/** Alimento salvo no aparelho. Os da TACO são completados com a tabela atual (sódio, medidas caseiras). */
+/** Alimento salvo no aparelho. Os das tabelas embutidas são completados com a versão atual (sódio, medidas caseiras). */
 export async function savedFood(key) {
   const row = await db.foods.get(key);
-  if (!key.startsWith('taco:')) return row;
-  const base = (await loadTaco()).find((f) => f.key === key);
+  if (!/^(taco|pof):/.test(key)) return row;
+  const base = (await loadTables()).find((f) => f.key === key);
   return base ? { ...base, favorite: row?.favorite ?? false } : row;
 }
 

@@ -2,7 +2,8 @@
 import { db, load, save, uuid, rememberFood, addWater } from './db.js';
 import { today, addDays, parseDay, parseNum, portion, sumMeals, streak, weekSummary, toUnit, iso, round1 } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
-import { searchFoods, localFoods, tacoFoods, savedFood, findBarcode } from './foods.js';
+import { searchFoods, localFoods, tableFoods, savedFood, findBarcode } from './foods.js';
+import { readLabel } from './label-photo.js';
 import { scan } from './scanner.js';
 import { goalSuggestion } from './view-weight.js';
 import { servingSheet } from './view-recipes.js';
@@ -149,14 +150,14 @@ const foodRow = (f) => {
 };
 
 async function showLocal(box, q) {
-  const mine = ++searchTurn;
-  const [list, table] = await Promise.all([localFoods(q), q.length > 1 ? tacoFoods(q).catch(() => []) : []]);
+  const mine = ++searchTurn; const none = { foods: [], similar: false };
+  const [list, table] = await Promise.all([localFoods(q), q.length > 1 ? tableFoods(q).catch(() => none) : none]);
   if (mine !== searchTurn) return; // chegou uma busca mais nova
-  const saved = new Set(list.map((f) => f.key)); const taco = table.filter((f) => !saved.has(f.key));
+  const saved = new Set(list.map((f) => f.key)); const taco = table.foods.filter((f) => !saved.has(f.key));
   const fav = list.filter((f) => f.favorite); const rest = list.filter((f) => !f.favorite);
   box.innerHTML = html`${fav.length > 0 && html`<h3>Favoritos</h3><ul class="list">${fav.map(foodRow)}</ul>`}
     ${rest.length > 0 && html`<h3 style="margin-top:12px">Recentes</h3><ul class="list">${rest.map(foodRow)}</ul>`}
-    ${taco.length > 0 && html`<h3 style="margin-top:12px">Comida brasileira (TACO)</h3><ul class="list">${taco.map(foodRow)}</ul>`}
+    ${taco.length > 0 && html`<h3 style="margin-top:12px">${table.similar ? `Não achei “${q}”. Parecidos` : 'Comida brasileira (TACO e IBGE)'}</h3><ul class="list">${taco.map(foodRow)}</ul>`}
     ${!list.length && !q && html`<p class="empty">Digite o nome, por exemplo “arroz cozido” ou “frango grelhado”. Os alimentos que você usar ficam salvos aqui, inclusive offline.</p>`}`;
 }
 
@@ -175,17 +176,60 @@ export function onFoodSearch(input) {
       const fresh = foods.filter((f) => !saved.has(f.key));
       box.innerHTML = fresh.length ? html`<h3 style="margin-top:12px">Produtos</h3><ul class="list">${fresh.map(foodRow)}</ul>`
         : failed ? html`<p class="empty">A busca online não respondeu. Verifique a conexão ou tente de novo em um minuto.</p>`
-          : foods.length || local.querySelector('.row') ? '' : html`<p class="empty">Nada encontrado para “${q}”. Tente outro nome ou crie o alimento.</p>`;
+          : foods.length || local.querySelector('.row') ? '' : html`<p class="empty">Nada encontrado para “${q}”. Tente outro nome, fotografe o rótulo ou, se for feito em casa, monte a receita.</p>`;
     } catch { /* busca substituída por outra */ }
   }, 500);
 }
+
+// Campos do rótulo: [chave, nome, unidade, opcional]
+const LABEL = [['calories', 'Calorias', 'kcal'], ['carbs', 'Carboidratos', 'g'], ['fat', 'Gorduras totais', 'g'], ['protein', 'Proteínas', 'g'], ['fiber', 'Fibras', 'g', true], ['sodium', 'Sódio', 'mg', true]];
+let customFood = {}; // alimento sendo criado ou corrigido
+const plain = (v) => (v === null || v === undefined ? '' : String(v).replace('.', ','));
+function customSheet(note, photo) {
+  const f = customFood;
+  openSheet(f.key ? 'Corrigir alimento' : 'Criar alimento', html`<form data-form="saveCustomFood" class="stack" novalidate>
+    ${photo && html`<div class="label-photo"></div>`}${note && html`<p role="status">${note}</p>`}
+    ${field('Nome', 'name', f.name ?? '', { auto: !photo && !f.key })}${field('Marca', 'brand', f.brand ?? '', { hint: 'Opcional' })}
+    ${field('Valores para', 'base', plain(f.base ?? (photo ? null : 100)), { mode: 'decimal', suffix: 'g ou ml', hint: '100, ou o tamanho da porção do rótulo' })}
+    <div class="two-col">${LABEL.map(([k, l, u, optional]) => field(l, k, plain(f[k]), { mode: 'decimal', suffix: optional ? `${u}, opcional` : u }))}</div>
+    <p class="error" role="alert"></p><button class="btn block">${f.key ? 'Salvar e escolher quantidade' : 'Criar e escolher quantidade'}</button></form>`, { back: target ? target.back : 'openSearch' });
+  if (photo) document.querySelector('.label-photo').append(photo);
+}
+
+export const changes = {
+  labelPhoto: async (el) => {
+    const file = el.files[0]; const mine = customFood;
+    if (!file) return;
+    openSheet('Lendo o rótulo', html`<div class="stack"><div class="label-photo"></div><p role="status" id="label-step">Abrindo a foto…</p><div class="bar" style="--c:var(--accent)"><i style="width:0"></i></div></div>`, { back: 'openLabel' });
+    const step = document.getElementById('label-step'); const bar = step.nextElementSibling.firstElementChild;
+    const alive = () => step.isConnected;
+    try {
+      const { label, photo } = await readLabel(file, {
+        alive, onPhoto: (c) => step.previousElementSibling.append(c),
+        onStep: (text, p) => { step.textContent = text; bar.style.width = `${Math.round(p * 100)}%`; },
+      });
+      if (!alive() || mine !== customFood) return;
+      if (label.found < 2) throw new Error('Não consegui ler a tabela nessa foto. Tente mais de perto, com boa luz e só a tabela no quadro.');
+      const { ok, found, ...values } = label;
+      customFood = { ...mine, ...values };
+      const missing = [...LABEL.filter(([k, , , optional]) => !optional && values[k] === null).map(([, l]) => l.toLowerCase()), ...(values.base ? [] : ['tamanho da porção'])];
+      customSheet(missing.length ? `Não consegui ler: ${missing.join(', ')}. Complete e confira o resto com a embalagem.`
+        : ok ? 'Li todos os valores e a conta das calorias fecha. Dê um nome e confira com a embalagem.'
+          : 'Atenção: as calorias lidas não batem com os nutrientes. Algum número deve estar errado; confira cada um.', photo);
+    } catch (e) {
+      if (!alive()) return;
+      bar.parentElement.remove();
+      step.innerHTML = html`${e.message}<span class="stack" style="display:block;margin-top:16px"><button class="btn block" data-act="openLabel" ${mine.barcode && html`data-code="${mine.barcode}"`}>Tentar outra foto</button><button class="btn quiet block" data-act="openCustomFood">Digitar os valores</button></span>`;
+    }
+  },
+};
 
 function foodSheet() {
   const f = current; const m = f.editing;
   const saved = m?.measure ? f.measures?.findIndex(([l]) => l === m.measure) ?? -1 : -1;
   const qty = saved >= 0 ? m.measure_qty : m?.quantity_g ?? 100;
   openSheet(f.name, html`<form data-form="saveMeal" class="stack">
-    <div style="display:flex;align-items:center;gap:12px"><p class="grow small muted">${f.brand && html`${f.brand}<br>`}Por 100 g: ${n0(f.calories)} kcal, C ${n1(f.carbs)} g, G ${n1(f.fat)} g, P ${n1(f.protein)} g${f.fiber !== null && f.fiber !== undefined && `, fibras ${n1(f.fiber)} g`}${typeof f.sodium === 'number' && `, sódio ${n0(f.sodium)} mg`}${f.source && html`<br>Fonte: ${f.source}`}</p>
+    <div style="display:flex;align-items:center;gap:12px"><p class="grow small muted">${f.brand && html`${f.brand}<br>`}Por 100 g: ${n0(f.calories)} kcal, C ${n1(f.carbs)} g, G ${n1(f.fat)} g, P ${n1(f.protein)} g${f.fiber !== null && f.fiber !== undefined && `, fibras ${n1(f.fiber)} g`}${typeof f.sodium === 'number' && `, sódio ${n0(f.sodium)} mg`}${f.source && html`<br>Fonte: ${f.source}`}${f.custom && !f.editing && html`<br><button type="button" class="link" data-act="editCustomFood">Corrigir dados</button>`}</p>
     ${f.key && html`<button type="button" class="icon-btn star" data-act="favorite" aria-pressed="${Boolean(f.favorite)}" aria-label="Favorito">${icon('star')}</button>`}</div>
     <div class="${f.measures && 'qty-col'}">${field('Quantidade', 'qty', n1(qty).replace(/\./g, ''), { mode: 'decimal', suffix: f.measures ? '' : 'gramas', required: true, auto: true })}
     ${f.measures && html`<label class="field"><span>Medida</span><select name="unit"><option value="g">gramas</option>${f.measures.map(([l, g], i) => html`<option value="${i}" ${i === saved && html`selected`}>${l} (${n1(g)} g)</option>`)}</select></label>`}</div>
@@ -224,19 +268,22 @@ function readMacros(d) {
 
 export const actions = {
   openAdd: () => { target = null; openSheet('Registrar refeição', html`<ul class="list">
-    ${[['openRecipes', 'box', 'Marmitas', 'Suas receitas prontas, em um toque'], ['openRepeat', 'repeat', 'Repetir refeição', 'Copie o que você já comeu'], ['openSearch', 'search', 'Buscar alimento', 'Comida caseira e produtos, pelo nome'], ['openBarcode', 'barcode', 'Código de barras', 'Aponte a câmera para a embalagem'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
+    ${[['openRecipes', 'box', 'Marmitas e receitas', 'Comida que você faz, em um toque'], ['openRepeat', 'repeat', 'Repetir refeição', 'Copie o que você já comeu'], ['openSearch', 'search', 'Buscar alimento', 'Comida caseira e produtos, pelo nome'], ['openBarcode', 'barcode', 'Código de barras', 'Aponte a câmera para a embalagem'], ['openLabel', 'camera', 'Fotografar rótulo', 'O app lê a tabela nutricional'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
     <p class="small muted" style="padding-top:12px">Data do registro: ${dayLabel(mealDate())}</p>`); },
   openSearch: async () => {
     shown = new Map();
     openSheet('Buscar alimento', html`<input type="search" data-input="foodSearch" placeholder="Ex.: feijão cozido" aria-label="Nome do alimento" autocomplete="off" enterkeyhint="search" autofocus>
-      <button class="link" data-act="openCustomFood">Criar alimento</button> <button class="link quiet-link" data-act="openBarcode">Código de barras</button><div id="local"></div><div id="remote"></div>`, { back: target ? target.back : 'openAdd' });
+      <p class="links"><button class="link" data-act="openLabel">Fotografar rótulo</button><button class="link" data-act="openBarcode">Código de barras</button><button class="link" data-act="openCustomFood">Digitar</button>${!target && html`<button class="link" data-act="openRecipes">Receita caseira</button>`}</p><div id="local"></div><div id="remote"></div>`, { back: target ? target.back : 'openAdd' });
     await showLocal(document.getElementById('local'), '');
   },
-  openCustomFood: () => openSheet('Criar alimento', html`<form data-form="saveCustomFood" class="stack">
-    ${field('Nome', 'name', '', { required: true, auto: true })}${field('Marca', 'brand', '', { hint: 'Opcional' })}<p class="small muted">Valores por 100 g</p>
-    ${field('Calorias', 'calories', '', { mode: 'decimal', suffix: 'kcal', required: true })}
-    <div class="three-col">${field('Carbs', 'carbs', '', { mode: 'decimal', suffix: 'g' })}${field('Gordura', 'fat', '', { mode: 'decimal', suffix: 'g' })}${field('Proteína', 'protein', '', { mode: 'decimal', suffix: 'g' })}</div>
-    <p class="error" role="alert"></p><button class="btn block">Criar e escolher quantidade</button></form>`, { back: 'openSearch' }),
+  openCustomFood: () => { customFood = {}; customSheet(); },
+  editCustomFood: () => { const f = current; customFood = { ...f, base: 100 }; customSheet(); },
+  openLabel: (el) => {
+    customFood = { barcode: el.dataset.code ?? null };
+    openSheet('Fotografar rótulo', html`<div class="stack"><p>Tire a foto <b>de perto, reta e sem reflexo</b>, enquadrando só a tabela nutricional.</p>
+      <label class="btn block file">${icon('camera')}Tirar ou escolher foto<input type="file" accept="image/*" data-change="labelPhoto"></label>
+      <p class="small muted">A leitura é feita no celular e a foto não sai dele. No primeiro uso, o app baixa cerca de 22 MB; prefira o Wi-Fi.</p></div>`, { back: target ? target.back : 'openAdd' });
+  },
   openBarcode: async () => {
     openSheet('Código de barras', html`<form data-form="barcode" class="stack">
       <div class="scan"><video playsinline muted aria-label="Imagem da câmera"></video><p role="status">Abrindo a câmera…</p></div>
@@ -303,7 +350,8 @@ export const forms = {
       const food = await findBarcode(code);
       if (!form.isConnected) return;
       if (food) { current = { ...food }; foodSheet(); return; }
-      formError(form, 'Produto não encontrado ou sem tabela nutricional. Use a entrada rápida.');
+      formError(form, 'Produto não encontrado ou sem tabela nutricional.');
+      form.querySelector('.scan').innerHTML = html`<button type="button" class="btn block" data-act="openLabel" data-code="${code}">${icon('camera')}Fotografar o rótulo deste produto</button>`; form.querySelector('.scan').classList.add('off');
     } catch { if (form.isConnected) formError(form, 'O Open Food Facts não respondeu. Verifique a conexão e tente de novo.'); }
     btn.disabled = false; btn.textContent = 'Buscar produto';
   },
@@ -324,9 +372,17 @@ export const forms = {
     closeSheet(); await render(); toast(old ? 'Registro atualizado' : `${name} adicionado`);
   },
   saveCustomFood: async (d, form) => {
-    const v = readMacros(d); const name = d.get('name').trim();
-    if (!name || !v) return formError(form, 'Preencha o nome e use só números nas calorias e nos macros.');
-    current = await rememberFood({ key: `custom:${uuid()}`, name, brand: d.get('brand').trim(), ...v, fiber: null, sodium: null, custom: true });
+    const name = d.get('name').trim(); const base = parseNum(d.get('base')); const v = {};
+    if (!name) return formError(form, 'Dê um nome ao alimento.');
+    if (!(base > 0 && base <= 2000)) return formError(form, 'Informe a quantos gramas ou ml os valores se referem.');
+    for (const [k, l, , optional] of LABEL) {
+      const raw = d.get(k).trim(); const n = raw ? parseNum(raw) : null;
+      if (raw ? !(n >= 0) : !optional) return formError(form, `Preencha ${l.toLowerCase()} com um número. Se o rótulo não mostra, use 0.`);
+      v[k] = n === null ? null : k === 'calories' || k === 'sodium' ? Math.round((n * 100) / base) : round1((n * 100) / base);
+    }
+    if (v.calories > 950 || v.carbs + v.fat + v.protein > 106) return formError(form, 'Os valores passam do possível para essa quantidade. Confira os gramas da porção.');
+    const old = customFood; const measures = base !== 100 ? [['porção', base]] : old.measures;
+    current = await rememberFood({ key: old.key ?? `custom:${uuid()}`, name, brand: d.get('brand').trim(), ...v, custom: true, ...(old.barcode && { barcode: old.barcode }), ...(measures && { measures }) });
     foodSheet();
   },
   saveWater: async (d, form) => {

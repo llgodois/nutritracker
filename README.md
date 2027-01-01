@@ -25,12 +25,14 @@ Para instalar no celular o app precisa estar em HTTPS, por exemplo no GitHub Pag
 | `js/ui.js`, `js/charts.js` | HTML com escape, painel, avisos, gráficos |
 | `sw.js` | Uso offline. Ao criar um arquivo novo, inclua-o na lista `SHELL` |
 | `data/taco.json` | Gerado por `tools/build-taco.py` a partir da planilha oficial, com medidas caseiras da POF/IBGE ligadas por `tools/medidas.json`. Ficam de fora 5 itens sem valores completos. Para refazer: `python3 tools/build-taco.py <planilha .xls> <pof_medidas_caseiras.csv>` |
+| `data/pof.json` | Gerado por `tools/build-pof.py` a partir do PDF do IBGE: composição e medidas caseiras de mais de 1.800 alimentos |
+| `js/label*.js`, `js/ocr*.js` | Leitura da tabela nutricional por foto, feita no aparelho. Modelos em `vendor/ocr`, gerados por `tools/build-ocr.py` |
 | `data/exercises.json` | Gerado por `npm run build:exercises`; nomes em português em `tools/nomes-pt.json` |
 
 ## Dados e licenças
 
-- Alimentos: TACO, Tabela Brasileira de Composição de Alimentos, 4ª edição (NEPA/Unicamp, 2011), embutida em `data/taco.json`, com medidas caseiras da POF (IBGE) obtidas de [brolesi/taco](https://github.com/brolesi/taco); [Open Food Facts](https://world.openfoodfacts.org) (ODbL) e [USDA FoodData Central](https://fdc.nal.usda.gov) (domínio público). O USDA usa a chave `DEMO_KEY`, que tem limite baixo de consultas por hora.
+- Alimentos: TACO, Tabela Brasileira de Composição de Alimentos, 4ª edição (NEPA/Unicamp, 2011), embutida em `data/taco.json`, com medidas caseiras da POF (IBGE) obtidas de [brolesi/taco](https://github.com/brolesi/taco); IBGE, Tabelas de Composição Nutricional dos Alimentos Consumidos no Brasil (POF 2008-2009), em `data/pof.json`; [Open Food Facts](https://world.openfoodfacts.org) (ODbL) e [USDA FoodData Central](https://fdc.nal.usda.gov) (domínio público). O USDA usa a chave `DEMO_KEY`, que tem limite baixo de consultas por hora.
 - Exercícios: [Free Exercise DB](https://github.com/yuhonas/free-exercise-db) (Unlicense) e [wger](https://wger.de) (CC BY-SA).
-- Bibliotecas em `vendor/`: Chart.js, Dexie, zxing-wasm 3.1.9 (leitor de código de barras, baixado só no primeiro uso) e a fonte Inter, com as licenças ao lado.
+- Bibliotecas em `vendor/`: Chart.js, Dexie, zxing-wasm 3.1.9 (leitor de código de barras, baixado só no primeiro uso) PP-OCRv6 com ONNX Runtime Web (leitor de rótulos, também baixado só no primeiro uso) e a fonte Inter, com as licenças ao lado.
 
 Os registros existem apenas no navegador. Use **Perfil → Exportar JSON** para ter backup.

@@ -18,21 +18,21 @@ const asRecipe = () => ({
   items: draft.items.map((i) => ({ ...i, grams: parseNum(i.grams) || 0 })),
 });
 function summary() {
-  if (!draft.items.length) return html`<p class="small muted">Some tudo o que vai na panela, inclusive o óleo. O app divide pelas porções.</p>`;
+  if (!draft.items.length) return html`<p class="small muted">Some tudo o que vai na receita, inclusive o óleo. O app divide pelas porções.</p>`;
   const s = recipeServing(asRecipe());
   return html`<p class="small muted">Cada porção, com cerca de ${n0(s.quantity_g)} g</p><div class="preview" style="padding-top:4px"><div><b>${n0(s.calories)}</b><span>kcal</span></div><div><b>${n1(s.carbs)}</b><span>Carbs g</span></div><div><b>${n1(s.fat)}</b><span>Gord. g</span></div><div><b>${n1(s.protein)}</b><span>Prot. g</span></div></div>`;
 }
 
 function recipeSheet() {
-  openSheet(draft.id ? 'Editar marmita' : 'Criar marmita', html`<form data-form="saveRecipe" class="stack" novalidate>
-    ${field('Nome', 'name', draft.name, { hint: 'Por exemplo: Frango com arroz e brócolis' })}
+  openSheet(draft.id ? 'Editar receita' : 'Criar receita', html`<form data-form="saveRecipe" class="stack" novalidate>
+    ${field('Nome', 'name', draft.name, { hint: 'Por exemplo: Frango com arroz, Pão caseiro' })}
     <div class="two-col">${field('Porções', 'portions', draft.portions, { mode: 'decimal' })}${field('Peso pronto', 'cooked', draft.cooked, { mode: 'decimal', suffix: 'g, opcional' })}</div>
-    <h3>Ingredientes da panela toda</h3>
+    <p class="small muted">Pão ou bolo: em porções, use o número de fatias. Com o peso pronto, você também registra em gramas.</p><h3>Ingredientes da receita toda</h3>
     ${draft.items.length > 0 && html`<ul class="list">${draft.items.map((i, k) => html`<li class="ing"><span class="title">${i.name}</span><label class="ing-g"><input data-ing="${k}" inputmode="decimal" value="${i.grams}" aria-label="Gramas de ${i.name}"><span class="small muted">g</span></label><button type="button" class="icon-btn" data-act="removeIngredient" data-i="${k}" aria-label="Remover ${i.name}">${icon('close')}</button></li>`)}</ul>`}
     <button type="button" class="btn quiet block" data-act="addIngredient">${icon('plus')}Adicionar ingrediente</button>
     <div id="recipe-sum" aria-live="polite">${summary()}</div>
-    <p class="error" role="alert"></p><button class="btn block">Salvar marmita</button>
-    <button type="button" class="btn danger block" data-act="${draft.id ? 'deleteItem' : 'discardRecipe'}" data-kind="recipes" data-id="${draft.id}">${draft.id ? 'Excluir marmita' : 'Descartar'}</button></form>`, { back: 'openRecipes', keepScroll: onSameSheet() });
+    <p class="error" role="alert"></p><button class="btn block">Salvar receita</button>
+    <button type="button" class="btn danger block" data-act="${draft.id ? 'deleteItem' : 'discardRecipe'}" data-kind="recipes" data-id="${draft.id}">${draft.id ? 'Excluir receita' : 'Descartar'}</button></form>`, { back: 'openRecipes', keepScroll: onSameSheet() });
 }
 
 export function onRecipeInput(el) {
@@ -45,7 +45,8 @@ export function onRecipeInput(el) {
 export function servingSheet(m) {
   openSheet(m.food_name, html`<form data-form="saveServing" data-id="${m.id}" class="stack">
     <p class="small muted">Registrado: ${n0(m.calories)} kcal, C ${n1(m.carbs)} g, G ${n1(m.fat)} g, P ${n1(m.protein)} g</p>
-    ${field('Porções', 'servings', show(m.servings), { mode: 'decimal', required: true, auto: true })}
+    <div class="qty-col">${field('Quantidade', 'servings', show(m.servings), { mode: 'decimal', required: true, auto: true })}
+    ${select('Medida', 'unit', [['p', `porções (${n0(m.quantity_g / m.servings)} g cada)`], ['g', 'gramas']], 'p')}</div>
     ${select('Refeição', 'meal', MEALS, m.meal)}<p class="error" role="alert"></p>
     <button class="btn block">Salvar alterações</button>
     <button type="button" class="btn danger block" data-act="deleteItem" data-kind="meals" data-id="${m.id}">Excluir</button></form>`);
@@ -62,11 +63,11 @@ export const actions = {
   openRecipes: async () => {
     pickFor(null);
     const list = await db.recipes.orderBy('usedAt').reverse().toArray();
-    openSheet('Marmitas', html`${list.length ? html`<ul class="list">${list.map((r) => { const s = recipeServing(r); return html`<li class="row">
+    openSheet('Marmitas e receitas', html`${list.length ? html`<ul class="list">${list.map((r) => { const s = recipeServing(r); return html`<li class="row">
       <button class="grow start" data-act="logRecipe" data-id="${r.id}"><span class="grow"><span class="title">${r.name}</span><span class="meta">${n0(s.calories)} kcal · C ${n0(s.carbs)} · G ${n0(s.fat)} · P ${n0(s.protein)} g</span></span><span class="go">Registrar</span></button>
       <button class="icon-btn" data-act="editRecipe" data-id="${r.id}" aria-label="Editar ${r.name}">${icon('pencil')}</button></li>`; })}</ul>`
-      : html`<p class="empty" style="padding-top:8px">Cadastre a comida que você prepara para a semana: os ingredientes da panela e quantas marmitas ela rende.</p>`}
-      <button class="btn quiet block" style="margin-top:12px" data-act="newRecipe">${icon('plus')}${load('draftRecipe') ? 'Continuar criação' : 'Criar marmita'}</button>
+      : html`<p class="empty" style="padding-top:8px">Cadastre o que você faz em casa: marmita, pão, bolo, molho. Informe os ingredientes e quantas porções rendeu, e o app calcula o resto.</p>`}
+      <button class="btn quiet block" style="margin-top:12px" data-act="newRecipe">${icon('plus')}${load('draftRecipe') ? 'Continuar criação' : 'Criar receita'}</button>
       ${list.length > 0 && html`<p class="small muted" style="margin-top:12px">Um toque registra 1 porção em ${mealName(guessMeal())}, ${dayLabel(mealDate())}. Dá para ajustar depois no Diário.</p>`}`, { back: 'openAdd' });
   },
   newRecipe: () => { draft = load('draftRecipe') ?? { id: null, name: '', portions: '5', cooked: '', items: [] }; recipeSheet(); },
@@ -78,13 +79,13 @@ export const actions = {
   },
   discardRecipe: () => {
     const old = draft; draft = null; save('draftRecipe', null); closeSheet();
-    toast('Marmita descartada', () => save('draftRecipe', old));
+    toast('Receita descartada', () => save('draftRecipe', old));
   },
   removeIngredient: (el) => { draft.items.splice(el.dataset.i, 1); keep(); recipeSheet(); },
   backToRecipe: () => recipeSheet(),
   addIngredient: () => {
     pickFor({
-      back: 'backToRecipe', label: 'Adicionar à marmita',
+      back: 'backToRecipe', label: 'Adicionar à receita',
       add: (f, grams) => {
         const { key, name, calories, carbs, fat, protein, fiber = null, sodium = null } = f;
         draft.items.push({ key, name, calories, carbs, fat, protein, fiber, sodium, grams: show(grams) });
@@ -118,8 +119,8 @@ export const actions = {
 export const forms = {
   saveRecipe: async (d, form) => {
     const name = draft.name.trim(); const portions = parseNum(draft.portions); const cooked = draft.cooked.trim() ? parseNum(draft.cooked) : null;
-    if (!name) return formError(form, 'Dê um nome à marmita.');
-    if (!(portions > 0 && portions <= 100)) return formError(form, 'Informe quantas porções a panela rende.');
+    if (!name) return formError(form, 'Dê um nome à receita.');
+    if (!(portions > 0 && portions <= 100)) return formError(form, 'Informe quantas porções a receita rende.');
     if (draft.cooked.trim() && !(cooked > 0)) return formError(form, 'Informe o peso pronto em gramas ou deixe vazio.');
     if (!draft.items.length) return formError(form, 'Adicione pelo menos um ingrediente.');
     const items = draft.items.map((i) => ({ ...i, grams: parseNum(i.grams) }));
@@ -127,12 +128,13 @@ export const forms = {
     if (bad) return formError(form, `Informe os gramas de ${bad.name}.`);
     await db.recipes.put({ id: draft.id ?? uuid(), name, portions, cooked_g: cooked, items, usedAt: Date.now() });
     if (!draft.id) save('draftRecipe', null);
-    draft = null; toast(`${name} salva nas marmitas`);
+    draft = null; toast(`${name} salva nas receitas`);
     await actions.openRecipes();
   },
   saveServing: async (d, form) => {
-    const n = parseNum(d.get('servings')); const m = await db.meals.get(form.dataset.id);
-    if (!(n > 0 && n <= 50)) return formError(form, 'Informe um número de porções maior que zero.');
+    const m = await db.meals.get(form.dataset.id); const typed = parseNum(d.get('servings'));
+    const n = d.get('unit') === 'g' ? Math.round(((typed * m.servings) / m.quantity_g) * 100) / 100 : typed;
+    if (!(n > 0 && n <= 50)) return formError(form, 'Informe uma quantidade maior que zero, de até 50 porções.');
     const k = n / m.servings; const times = (v, dec) => (typeof v === 'number' ? Math.round(v * k * dec) / dec : null);
     await db.meals.put({ ...m, meal: d.get('meal'), servings: n, quantity_g: times(m.quantity_g, 1), calories: times(m.calories, 1), carbs: times(m.carbs, 10), fat: times(m.fat, 10), protein: times(m.protein, 10), fiber: times(m.fiber, 10), sodium: times(m.sodium, 1) });
     closeSheet(); await render(); toast('Registro atualizado');

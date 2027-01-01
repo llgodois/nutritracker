@@ -51,7 +51,7 @@ const forms = { ...food.forms, ...recipes.forms, ...weight.forms, ...body.forms,
 const changes = {
   ...profile.changes,
   pickDay: (el) => { if (el.value && el.value <= today()) { state.day = el.value; return render(); } },
-  ...workout.changes,
+  ...workout.changes, ...food.changes,
   pickExercise: (el) => { state.exercise = el.value; return render(); },
 };
 const inputs = { foodSearch: food.onFoodSearch, exerciseSearch: workout.onExerciseSearch };
