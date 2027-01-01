@@ -1,5 +1,5 @@
 // TACO (embutida), Open Food Facts (principal online) e USDA FoodData Central (reserva). Valores sempre por 100 g.
-import { round1, matches, searchTaco, searchSimilar } from './calc.js';
+import { round1, matches, searchTaco, searchSimilar, indexProducts, searchProducts } from './calc.js';
 import { db } from './db.js';
 
 const OFF = 'https://world.openfoodfacts.org';
@@ -11,8 +11,9 @@ export function fromOFF(p) {
   const name = (p?.product_name_pt || p?.product_name || '').trim();
   const kcal = n['energy-kcal_100g'] ?? (n['energy_100g'] !== undefined ? n['energy_100g'] / 4.184 : undefined);
   if (!name || kcal === undefined || !p.code) return null;
+  const total = 4 * val(n.carbohydrates_100g) + 9 * val(n.fat_100g) + 4 * val(n.proteins_100g);
   return {
-    key: `off:${p.code}`, barcode: String(p.code), name,
+    key: `off:${p.code}`, barcode: String(p.code), name, suspect: Math.abs(total - val(kcal)) > Math.max(40, val(kcal) * 0.25),
     brand: (Array.isArray(p.brands) ? p.brands.join(', ') : p.brands ?? '').trim(),
     calories: Math.round(val(kcal)), carbs: round1(val(n.carbohydrates_100g)), fat: round1(val(n.fat_100g)),
     protein: round1(val(n.proteins_100g)), fiber: n.fiber_100g === undefined ? null : round1(val(n.fiber_100g)),
@@ -88,6 +89,9 @@ export async function searchFoods(q, signal) {
 export async function findBarcode(code) {
   const saved = await db.foods.where('barcode').equals(code).first();
   if (saved) return saved;
+  const base = await loadProducts().catch(() => null);
+  const known = base?.byCode.get(code) ?? base?.byCode.get(base.same[code]);
+  if (known) return { ...known, barcode: code };
   try {
     const data = await getWithRetry(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`);
     const food = data.product && fromOFF({ code, ...data.product });
@@ -107,6 +111,18 @@ export async function tableFoods(q) {
   const all = await loadTables(); const foods = searchTaco(all, q);
   return foods.length ? { foods, similar: false } : { foods: searchSimilar(all, q), similar: true };
 }
+
+let products;
+/** Produtos do Brasil no Open Food Facts, embutidos no app: funcionam offline e sem depender do servidor deles. */
+const loadProducts = () => (products ??= (async () => {
+  const { foods, same } = await (await fetch('data/produtos.json')).json();
+  const list = foods.map(([code, name, brand, calories, carbs, fat, protein, fiber, sodium, portion]) => ({
+    key: `off:${code}`, barcode: code, name, brand, calories, carbs, fat, protein, fiber: fiber ?? null, sodium: sodium ?? null,
+    source: 'Open Food Facts', ...(portion && { measures: [['porção', portion]] }),
+  }));
+  return { index: indexProducts(list), byCode: new Map(list.map((f) => [f.barcode, f])), same };
+})().catch((e) => { products = null; throw e; }));
+export const productFoods = async (q) => searchProducts((await loadProducts()).index, q);
 
 /** Alimento salvo no aparelho. Os das tabelas embutidas são completados com a versão atual (sódio, medidas caseiras). */
 export async function savedFood(key) {

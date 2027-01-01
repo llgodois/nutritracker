@@ -210,6 +210,16 @@ export function searchTaco(list, query, limit = 30) {
     .filter(([f, , name]) => { const tokens = `${name} ${normalize(f.alt)}`.split(/[^a-z0-9]+/); return words.every((w) => tokens.some((t) => t.startsWith(w))); })
     .sort((a, b) => rank(a[0], a[2]) - rank(b[0], b[2]) || a[1] - b[1]).slice(0, limit).map(([f]) => f);
 }
+/** Prepara a lista de produtos (milhares) uma vez, para cada tecla da busca ser rápida. */
+export const indexProducts = (list) => list.map((f) => { const [name, all] = [f.name, `${f.name} ${f.brand}`].map((t) => ` ${normalize(t).replace(/[^a-z0-9]+/g, ' ')}`); return { f, name, all }; });
+/** Busca por nome e marca, em qualquer ordem. Nome que começa com a busca vem antes; empate segue a ordem da lista. */
+export function searchProducts(index, query, limit = 30) {
+  const words = normalize(query).split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w)).map((w) => ` ${stem(w)}`);
+  if (!words.length) return [];
+  const rank = (p) => (p.name.startsWith(words[0]) ? 0 : 1) + (words.every((w) => p.name.includes(w)) ? 0 : 1);
+  return index.filter((p) => words.every((w) => p.all.includes(w))).map((p, i) => [p.f, rank(p), i])
+    .sort((a, b) => a[1] - b[1] || a[2] - b[2]).slice(0, limit).map(([f]) => f);
+}
 /** Quando nada tem todas as palavras ("pão caseiro"), procura pela palavra principal ("pão"). */
 export function searchSimilar(list, query) {
   const words = query.trim().split(/\s+/).filter((w) => w.length > 2 && !STOP.has(normalize(w)));

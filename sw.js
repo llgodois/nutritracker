@@ -1,8 +1,8 @@
 // Arquivos do app: rede primeiro (até 3 s), cache como reserva. As APIs externas não passam por aqui.
-const CACHE = 'nutritracker-v4';
+const CACHE = 'nutritracker-v5';
 const HEAVY = 'nutritracker-leitores-1'; // leitores de rótulo e de código de barras: baixados no primeiro uso e mantidos
 const SHELL = [
-  './', 'css/app.css', 'manifest.webmanifest', 'data/exercises.json', 'data/taco.json', 'data/pof.json',
+  './', 'css/app.css', 'manifest.webmanifest', 'data/exercises.json', 'data/taco.json', 'data/pof.json', 'data/produtos.json',
   'js/theme.js', 'js/app.js', 'js/ui.js', 'js/db.js', 'js/calc.js', 'js/foods.js', 'js/exercises.js', 'js/charts.js',
   'js/view-food.js', 'js/view-recipes.js', 'js/view-weight.js', 'js/view-body.js', 'js/view-workout.js', 'js/rest.js', 'js/scanner.js', 'js/label-photo.js', 'js/label.js', 'js/ocr.js', 'js/ocr-worker.js', 'js/view-profile.js',
   'vendor/dexie.min.js', 'vendor/chart.umd.min.js', 'vendor/inter.woff2',

@@ -2,7 +2,7 @@
 import { db, load, save, uuid, rememberFood, addWater } from './db.js';
 import { today, addDays, parseDay, parseNum, portion, sumMeals, streak, weekSummary, toUnit, iso, round1 } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
-import { searchFoods, localFoods, tableFoods, savedFood, findBarcode } from './foods.js';
+import { searchFoods, localFoods, tableFoods, productFoods, savedFood, findBarcode } from './foods.js';
 import { readLabel } from './label-photo.js';
 import { scan } from './scanner.js';
 import { goalSuggestion } from './view-weight.js';
@@ -154,32 +154,38 @@ const foodRow = (f) => {
 
 async function showLocal(box, q) {
   const mine = ++searchTurn; const none = { foods: [], similar: false };
-  const [list, table] = await Promise.all([localFoods(q), q.length > 1 ? tableFoods(q).catch(() => none) : none]);
-  if (mine !== searchTurn) return; // chegou uma busca mais nova
-  const saved = new Set(list.map((f) => f.key)); const taco = table.foods.filter((f) => !saved.has(f.key));
+  const [list, table, products] = await Promise.all([localFoods(q),
+    ...(q.length > 1 ? [tableFoods(q).catch(() => none), productFoods(q).catch(() => [])] : [none, []])]);
+  if (mine !== searchTurn) return 0; // chegou uma busca mais nova
+  const saved = new Set(list.map((f) => f.key)); const isNew = (f) => !saved.has(f.key);
   const fav = list.filter((f) => f.favorite); const rest = list.filter((f) => !f.favorite);
-  box.innerHTML = html`${fav.length > 0 && html`<h3>Favoritos</h3><ul class="list">${fav.map(foodRow)}</ul>`}
-    ${rest.length > 0 && html`<h3 style="margin-top:12px">Recentes</h3><ul class="list">${rest.map(foodRow)}</ul>`}
-    ${taco.length > 0 && html`<h3 style="margin-top:12px">${table.similar ? `Não achei “${q}”. Parecidos` : 'Comida brasileira (TACO e IBGE)'}</h3><ul class="list">${taco.map(foodRow)}</ul>`}
-    ${!list.length && !q && html`<p class="empty">Digite o nome, por exemplo “arroz cozido” ou “frango grelhado”. Os alimentos que você usar ficam salvos aqui, inclusive offline.</p>`}`;
+  const group = (title, foods) => foods.length > 0 && html`<h3 style="margin-top:12px">${title}</h3><ul class="list">${foods.map(foodRow)}</ul>`;
+  const base = table.foods.filter(isNew); const goods = products.filter(isNew);
+  box.innerHTML = html`${group('Favoritos', fav)}${group('Recentes', rest)}
+    ${table.similar ? html`${group('Produtos', goods)}${group(goods.length || list.length ? 'Parecidos' : `Não achei “${q}”. Parecidos`, base)}`
+      : html`${group('Comida brasileira (TACO e IBGE)', q.length > 2 && goods.length ? base.slice(0, 12) : base)}${group('Produtos', goods)}`}
+    ${!list.length && !q && html`<p class="empty">Digite o nome, por exemplo “arroz cozido”, ou o produto e a marca, como “requeijão vigor”. Os alimentos que você usar ficam salvos aqui.</p>`}`;
+  return products.length;
 }
 
-export function onFoodSearch(input) {
+export async function onFoodSearch(input) {
   const q = input.value.trim(); const local = document.getElementById('local'); const box = document.getElementById('remote');
   clearTimeout(timer); abort?.abort(); box.innerHTML = '';
-  showLocal(local, q);
-  if (q.length < 3) return;
-  box.innerHTML = html`<p class="muted" role="status">Buscando produtos…</p>`;
+  const known = await showLocal(local, q);
+  // A busca online só completa quando a lista embutida tem pouco a mostrar.
+  if (q.length < 3 || known > 4 || !input.isConnected || input.value.trim() !== q) return;
+  box.innerHTML = html`<p class="muted" role="status">Buscando mais produtos…</p>`;
+  clearTimeout(timer);
   timer = setTimeout(async () => {
     abort = new AbortController(); const mine = abort;
     try {
       const { foods, failed } = await searchFoods(q, mine.signal);
       if (mine.signal.aborted || !box.isConnected) return;
-      const saved = new Set((await localFoods(q)).map((f) => f.key));
-      const fresh = foods.filter((f) => !saved.has(f.key));
-      box.innerHTML = fresh.length ? html`<h3 style="margin-top:12px">Produtos</h3><ul class="list">${fresh.map(foodRow)}</ul>`
-        : failed ? html`<p class="empty">A busca online não respondeu. Verifique a conexão ou tente de novo em um minuto.</p>`
-          : foods.length || local.querySelector('.row') ? '' : html`<p class="empty">Nada encontrado para “${q}”. Tente outro nome, fotografe o rótulo ou, se for feito em casa, monte a receita.</p>`;
+      const fresh = foods.filter((f) => !shown.has(f.key));
+      box.innerHTML = fresh.length ? html`<h3 style="margin-top:12px">Mais produtos, da internet</h3><ul class="list">${fresh.map(foodRow)}</ul>`
+        : local.querySelector('.row') ? ''
+          : failed ? html`<p class="empty">A busca online não respondeu. Verifique a conexão ou tente de novo em um minuto.</p>`
+            : html`<p class="empty">Nada encontrado para “${q}”. Tente outro nome, fotografe o rótulo ou, se for feito em casa, monte a receita.</p>`;
     } catch { /* busca substituída por outra */ }
   }, 500);
 }
@@ -232,12 +238,13 @@ function foodSheet() {
   const saved = m?.measure ? f.measures?.findIndex(([l]) => l === m.measure) ?? -1 : -1;
   const qty = saved >= 0 ? m.measure_qty : m?.quantity_g ?? 100;
   openSheet(f.name, html`<form data-form="saveMeal" class="stack">
-    <div style="display:flex;align-items:center;gap:12px"><p class="grow small muted">${f.brand && html`${f.brand}<br>`}Por 100 g: ${n0(f.calories)} kcal, C ${n1(f.carbs)} g, G ${n1(f.fat)} g, P ${n1(f.protein)} g${f.fiber !== null && f.fiber !== undefined && `, fibras ${n1(f.fiber)} g`}${typeof f.sodium === 'number' && `, sódio ${n0(f.sodium)} mg`}${f.source && html`<br>Fonte: ${f.source}`}${f.custom && !f.editing && html`<br><button type="button" class="link" data-act="editCustomFood">Corrigir dados</button>`}</p>
+    <div style="display:flex;align-items:center;gap:12px"><p class="grow small muted">${f.brand && html`${f.brand}<br>`}Por 100 g: ${n0(f.calories)} kcal, C ${n1(f.carbs)} g, G ${n1(f.fat)} g, P ${n1(f.protein)} g${f.fiber !== null && f.fiber !== undefined && `, fibras ${n1(f.fiber)} g`}${typeof f.sodium === 'number' && `, sódio ${n0(f.sodium)} mg`}${f.source && html`<br>Fonte: ${f.source}`}${f.source === 'Open Food Facts' && ', cadastro feito por voluntários. Confira com a embalagem.'}${(f.custom || f.source === 'Open Food Facts') && !f.editing && html`<br><button type="button" class="link" data-act="editCustomFood">Corrigir dados</button>`}</p>
     ${f.key && html`<button type="button" class="icon-btn star" data-act="favorite" aria-pressed="${Boolean(f.favorite)}" aria-label="Favorito">${icon('star')}</button>`}</div>
     <div class="${f.measures && 'qty-col'}">${field('Quantidade', 'qty', n1(qty).replace(/\./g, ''), { mode: 'decimal', suffix: f.measures ? '' : 'gramas', required: true, auto: true })}
     ${f.measures && html`<label class="field"><span>Medida</span><select name="unit"><option value="g">gramas</option>${f.measures.map(([l, g], i) => html`<option value="${i}" ${i === saved && html`selected`}>${l} (${n1(g)} g)</option>`)}</select></label>`}</div>
     <div class="preview" id="preview" aria-live="polite">${preview(m?.quantity_g ?? 100)}</div>
     ${!target && select('Refeição', 'meal', MEALS, m?.meal ?? guessMeal())}
+    ${f.suspect && html`<p class="small" role="status">Atenção: as calorias deste cadastro não batem com os nutrientes. Confira na embalagem e use “Corrigir dados”.</p>`}
     <p class="error" role="alert"></p>
     <button class="btn block">${m ? 'Salvar alterações' : target ? target.label : 'Adicionar ao diário'}</button>
     ${m && html`<button type="button" class="btn danger block" data-act="deleteItem" data-kind="meals" data-id="${m.id}">Excluir</button>`}
