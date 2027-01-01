@@ -20,6 +20,7 @@ ALIASES = [
     (r"^Arroz, tipo", "branco"), (r"^Carne, bovina", "bife boi"), (r"^Mandioca", "aipim macaxeira"),
     (r"^Abóbora", "jerimum moranga"), (r"^Porco", "carne suina"), (r"^Frango", "galinha"),
     (r"^Macarrão", "massa espaguete"), (r"^Ovo", "ovos"), (r"^Tangerina", "mexerica bergamota"),
+    (r"^Café, infusão", "coado passado filtrado preto sem açúcar"), (r"^Café, pó", "moído"),
 ]
 
 

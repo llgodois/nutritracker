@@ -196,7 +196,7 @@ export const matches = (query, text) => {
   return normalize(query).split(/\s+/).filter(Boolean).every((w) => t.includes(w));
 };
 
-const STOP = new Set(['de', 'da', 'do', 'com', 'e', 'a', 'o', 'na', 'no']);
+const STOP = new Set(['de', 'da', 'do', 'das', 'dos', 'com', 'e', 'a', 'o', 'as', 'os', 'na', 'no', 'em', 'ao', 'para', 'por', 'um', 'uma']);
 /** Raiz simples: "moída" acha "moído", "ovos" acha "ovo". */
 const stem = (w) => { const s = w.length > 3 ? w.replace(/s$/, '') : w; return s.length > 4 ? s.replace(/[ao]$/, '') : s; };
 
@@ -205,7 +205,7 @@ export function searchTaco(list, query, limit = 30) {
   const words = normalize(query).split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w)).map(stem);
   if (!words.length) return [];
   // IBGE atrás da TACO em caso de empate; cru e em pó atrás do pronto, a não ser que a busca peça.
-  const rank = (f, name) => (name.startsWith(words[0]) ? 0 : 2) + (f.key?.startsWith('pof:') ? 2 : 0) + (/\bpo\b/.test(name) && !words.includes('po') ? 3 : 0) + (/\bcru[as]?\b/.test(name) && !words.includes('cru') ? 1 : 0);
+  const rank = (f, name) => (words.includes(stem(name.split(/[^a-z0-9]+/)[0])) ? 0 : name.startsWith(words[0]) ? 2 : 4) + (f.key?.startsWith('pof:') ? 1 : 0) + (/\bpo\b/.test(name) && !words.includes('po') ? 3 : 0) + (/\bcru[as]?\b/.test(name) && !words.includes('cru') ? 1 : 0);
   return list.map((f, i) => [f, i, normalize(f.name)])
     .filter(([f, , name]) => { const tokens = `${name} ${normalize(f.alt)}`.split(/[^a-z0-9]+/); return words.every((w) => tokens.some((t) => t.startsWith(w))); })
     .sort((a, b) => rank(a[0], a[2]) - rank(b[0], b[2]) || a[1] - b[1]).slice(0, limit).map(([f]) => f);

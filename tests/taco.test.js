@@ -30,3 +30,11 @@ test('IBGE completa o que falta na TACO', () => {
   assert.deepEqual(searchSimilar(all, 'xyzw qwert'), []);
   assert.equal(new Set(all.map((f) => f.key)).size, all.length);
 });
+test('preposições não atrapalham e a palavra exata vem antes', () => {
+  const all = [...taco, ...pof]; const top = (q) => searchTaco(all, q)[0]?.name;
+  assert.equal(top('café em pó'), 'Café, pó, torrado');
+  assert.equal(top('café coado'), 'Café, infusão 10%');
+  assert.equal(top('café sem açúcar'), 'Café, infusão 10%');
+  assert.ok(searchTaco(all, 'café solúvel').some((f) => f.name === 'Nescafé'));
+  assert.match(top('sal'), /^Sal,/); assert.match(top('maçã'), /^Maçã/); assert.match(top('chocolate em pó'), /^Chocolate em pó/);
+});
