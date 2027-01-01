@@ -10,7 +10,10 @@ import { servingSheet } from './view-recipes.js';
 import { render, state } from './app.js';
 
 export const MEALS = [['cafe_da_manha', 'Café da manhã'], ['almoco', 'Almoço'], ['lanche', 'Lanche'], ['jantar', 'Jantar'], ['outro', 'Outro']];
-export const guessMeal = () => { const h = new Date().getHours(); return h < 10 ? 'cafe_da_manha' : h < 15 ? 'almoco' : h < 18 ? 'lanche' : 'jantar'; };
+let slot = null; // refeição escolhida no Diário; null = decide pelo horário
+export const chosenMeal = () => slot;
+export const guessMeal = () => { if (slot) return slot; const h = new Date().getHours(); return h < 10 ? 'cafe_da_manha' : h < 15 ? 'almoco' : h < 18 ? 'lanche' : 'jantar'; };
+const mealLabel = (k) => MEALS.find(([v]) => v === k)[1];
 const pct = (v, goal) => (goal > 0 ? Math.min(100, (v / goal) * 100) : 0);
 export const dayLabel = (d) => (d === today() ? 'hoje' : d === addDays(today(), -1) ? 'ontem'
   : new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' }).format(parseDay(d)));
@@ -112,13 +115,13 @@ export async function diaryView() {
   return html`
   <header class="top"><h1>Diário</h1><input type="date" data-change="pickDay" value="${day}" max="${today()}" aria-label="Ir para a data" style="width:auto"></header>
   <div class="days" role="group" aria-label="Escolher dia">${strip.map((d) => html`<button data-act="day" data-day="${d}" class="${has.has(d) && 'has'}" aria-pressed="${d === day}" aria-label="${dayLabel(d)}${has.has(d) ? ', com registros' : ''}">${wd.format(parseDay(d)).replace('.', '')}<b>${parseDay(d).getDate()}</b><i class="dot"></i></button>`)}</div>
-  ${meals.length === 0 && html`<p class="empty">Nenhuma refeição registrada ${dayLabel(day) === 'hoje' || dayLabel(day) === 'ontem' ? dayLabel(day) : `em ${dayLabel(day)}`}. Toque em + para adicionar.</p>`}
   ${MEALS.map(([k, label]) => {
-    const items = meals.filter((m) => m.meal === k);
-    return items.length > 0 && html`<section><div class="group-head"><h2>${label}</h2><span class="muted small">${n0(sumMeals(items).calories)} kcal</span></div>
-    ${day !== today() && html`<button class="link small" data-act="repeatMeal" data-day="${day}" data-meal="${k}" data-to="${today()}">Copiar para hoje</button>`}
-    <ul class="list">${items.map((m) => html`<li class="swipe"><button class="row" data-act="editMeal" data-kind="meals" data-id="${m.id}">
-      <span class="grow"><span class="title">${m.food_name}</span><span class="meta">${m.servings ? `${n1(m.servings)} ${m.servings === 1 ? 'porção' : 'porções'}` : m.quantity_g ? unitLabel(m) : 'Entrada rápida'}</span></span><span>${n0(m.calories)} kcal</span></button></li>`)}</ul></section>`;
+    const items = meals.filter((m) => m.meal === k); const s = sumMeals(items);
+    return (items.length > 0 || k !== 'outro') && html`<section class="meal"><div class="group-head"><h2>${label}</h2>${items.length > 0 && html`<b>${n0(s.calories)} kcal</b>`}</div>
+    ${items.length > 0 && html`<p class="small muted">C ${n0(s.carbs)} g · G ${n0(s.fat)} g · P ${n0(s.protein)} g</p>`}
+    ${items.length > 0 && html`<ul class="list">${items.map((m) => html`<li class="swipe"><button class="row" data-act="editMeal" data-kind="meals" data-id="${m.id}">
+      <span class="grow"><span class="title">${m.food_name}</span><span class="meta">${m.servings ? `${n1(m.servings)} ${m.servings === 1 ? 'porção' : 'porções'}` : m.quantity_g ? unitLabel(m) : 'Entrada rápida'}</span></span><span>${n0(m.calories)} kcal</span></button></li>`)}</ul>`}
+    <p class="links"><button class="link" data-act="addTo" data-meal="${k}" aria-label="Adicionar em ${label}">Adicionar</button>${items.length > 0 && day !== today() && html`<button class="link" data-act="repeatMeal" data-day="${day}" data-meal="${k}" data-to="${today()}">Copiar para hoje</button>`}</p></section>`;
   })}
   ${meals.length > 0 && html`<footer class="card day-total"><div><b>Total do dia</b><br><span class="small muted">C ${n0(t.carbs)} g · G ${n0(t.fat)} g · P ${n0(t.protein)} g</span></div>
     <div class="right"><b>${n0(t.calories)} kcal</b><br><span class="small muted">de ${n0(goals.calories)}</span></div></footer>`}`;
@@ -267,12 +270,13 @@ function readMacros(d) {
 }
 
 export const actions = {
-  openAdd: () => { target = null; openSheet('Registrar refeição', html`<ul class="list">
+  addTo: (el) => { target = null; slot = el.dataset.meal; return actions.openSearch(); },
+  openAdd: (el) => { target = null; if (el?.id === 'fab') slot = null; openSheet(slot ? `Adicionar: ${mealLabel(slot)}` : 'Registrar refeição', html`<ul class="list">
     ${[['openRecipes', 'box', 'Marmitas e receitas', 'Comida que você faz, em um toque'], ['openRepeat', 'repeat', 'Repetir refeição', 'Copie o que você já comeu'], ['openSearch', 'search', 'Buscar alimento', 'Comida caseira e produtos, pelo nome'], ['openBarcode', 'barcode', 'Código de barras', 'Aponte a câmera para a embalagem'], ['openLabel', 'camera', 'Fotografar rótulo', 'O app lê a tabela nutricional'], ['openQuick', 'bolt', 'Entrada rápida', 'Informe as calorias direto']].map(([a, i, t, d]) => html`<li><button class="row opt" data-act="${a}">${icon(i)}<span class="grow"><span class="title">${t}</span><span class="meta">${d}</span></span></button></li>`)}</ul>
     <p class="small muted" style="padding-top:12px">Data do registro: ${dayLabel(mealDate())}</p>`); },
   openSearch: async () => {
     shown = new Map();
-    openSheet('Buscar alimento', html`<input type="search" data-input="foodSearch" placeholder="Ex.: feijão cozido" aria-label="Nome do alimento" autocomplete="off" enterkeyhint="search" autofocus>
+    openSheet(slot && !target ? `Adicionar: ${mealLabel(slot)}` : 'Buscar alimento', html`<input type="search" data-input="foodSearch" placeholder="Ex.: feijão cozido" aria-label="Nome do alimento" autocomplete="off" enterkeyhint="search" autofocus>
       <p class="links"><button class="link" data-act="openLabel">Fotografar rótulo</button><button class="link" data-act="openBarcode">Código de barras</button><button class="link" data-act="openCustomFood">Digitar</button>${!target && html`<button class="link" data-act="openRecipes">Receita caseira</button>`}</p><div id="local"></div><div id="remote"></div>`, { back: target ? target.back : 'openAdd' });
     await showLocal(document.getElementById('local'), '');
   },

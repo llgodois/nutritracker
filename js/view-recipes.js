@@ -2,7 +2,7 @@
 import { db, load, save, uuid } from './db.js';
 import { today, addDays, parseNum, recipeServing, sumMeals } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
-import { MEALS, guessMeal, mealDate, dayLabel, pickFor, actions as food } from './view-food.js';
+import { MEALS, chosenMeal, guessMeal, mealDate, dayLabel, pickFor, actions as food } from './view-food.js';
 import { render } from './app.js';
 
 const mealName = (k) => MEALS.find(([v]) => v === k)?.[1] ?? 'Outro';
@@ -107,12 +107,12 @@ export const actions = {
     const days = [...new Set(rows.map((m) => m.date))].sort().reverse();
     openSheet('Repetir refeição', html`${days.length === 0 && html`<p class="empty">Ainda não há refeições nos últimos 14 dias para repetir.</p>`}
       ${days.map((d) => { const day = rows.filter((m) => m.date === d); return html`<section><div class="group-head" style="margin-top:12px"><h3>${dayLabel(d)[0].toUpperCase()}${dayLabel(d).slice(1)}</h3><button class="link small" data-act="repeatMeal" data-day="${d}" data-to="${to}">Copiar o dia todo</button></div>
-        <ul class="list">${MEALS.map(([k, l]) => { const items = day.filter((m) => m.meal === k); return items.length > 0 && html`<li><button class="row" data-act="repeatMeal" data-day="${d}" data-meal="${k}" data-to="${to}"><span class="grow"><span class="title">${l}</span><span class="meta">${items.map((m) => m.food_name).join(', ')}</span></span><span>${n0(sumMeals(items).calories)} kcal</span></button></li>`; })}</ul></section>`; })}`, { back: 'openAdd' });
+        <ul class="list">${MEALS.map(([k, l]) => { const items = day.filter((m) => m.meal === k); return items.length > 0 && html`<li><button class="row" data-act="repeatMeal" data-day="${d}" data-meal="${k}" data-into="${chosenMeal()}" data-to="${to}"><span class="grow"><span class="title">${l}</span><span class="meta">${items.map((m) => m.food_name).join(', ')}</span></span><span>${n0(sumMeals(items).calories)} kcal</span></button></li>`; })}</ul></section>`; })}`, { back: 'openAdd' });
   },
-  repeatMeal: async ({ dataset: { day, meal, to } }) => {
+  repeatMeal: async ({ dataset: { day, meal, to, into } }) => {
     const rows = (await db.meals.where('date').equals(day).toArray()).filter((m) => !meal || m.meal === meal);
     if (!rows.length) return;
-    await addMeals(rows.map((m) => ({ ...m, date: to })), `${plural(rows.length, 'item copiado', 'itens copiados')} para ${dayLabel(to)}`);
+    await addMeals(rows.map((m) => ({ ...m, date: to, meal: into || m.meal })), `${plural(rows.length, 'item copiado', 'itens copiados')} para ${dayLabel(to)}`);
   },
 };
 
