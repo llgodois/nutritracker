@@ -1,14 +1,17 @@
 // Marmitas (uma panela dividida em porções) e repetição de refeições.
 import { db, load, save, uuid } from './db.js';
-import { today, addDays, parseNum, recipeServing, sumMeals } from './calc.js';
+import { today, addDays, parseNum, recipeServing, sumMeals, parseRecipes } from './calc.js';
 import { html, icon, n0, n1, plural, openSheet, closeSheet, toast, field, select, formError } from './ui.js';
 import { MEALS, chosenMeal, guessMeal, mealDate, dayLabel, pickFor, actions as food } from './view-food.js';
+import { matchIngredient } from './foods.js';
 import { render } from './app.js';
 
 const mealName = (k) => MEALS.find(([v]) => v === k)?.[1] ?? 'Outro';
 const show = (v) => (v === null || v === undefined ? '' : String(v).replace('.', ','));
 const servingRow = (r, n) => ({ food_name: r.name, recipe_id: r.id, servings: n, ...recipeServing(r, n) });
 
+let pasted = []; // receitas coladas, aguardando conferência
+let pastedText = '';
 let draft = null;
 const onSameSheet = () => Boolean(document.querySelector('#sheet [data-form=saveRecipe]'));
 const keep = () => { if (!draft.id) save('draftRecipe', draft); }; // edições só valem ao salvar
@@ -68,6 +71,7 @@ export const actions = {
       <button class="icon-btn" data-act="editRecipe" data-id="${r.id}" aria-label="Editar ${r.name}">${icon('pencil')}</button></li>`; })}</ul>`
       : html`<p class="empty" style="padding-top:8px">Cadastre o que você faz em casa: marmita, pão, bolo, molho. Informe os ingredientes e quantas porções rendeu, e o app calcula o resto.</p>`}
       <button class="btn quiet block" style="margin-top:12px" data-act="newRecipe">${icon('plus')}${load('draftRecipe') ? 'Continuar criação' : 'Criar receita'}</button>
+      <button class="btn quiet block" style="margin-top:8px" data-act="openPaste">${icon('repeat')}Colar lista de ingredientes</button>
       ${list.length > 0 && html`<p class="small muted" style="margin-top:12px">Um toque registra 1 porção em ${mealName(guessMeal())}, ${dayLabel(mealDate())}. Dá para ajustar depois no Diário.</p>`}`, { back: 'openAdd' });
   },
   newRecipe: () => { draft = load('draftRecipe') ?? { id: null, name: '', portions: '5', cooked: '', items: [] }; recipeSheet(); },
@@ -76,6 +80,15 @@ export const actions = {
     if (!r) return;
     draft = { id: r.id, name: r.name, portions: show(r.portions), cooked: show(r.cooked_g), items: r.items.map((i) => ({ ...i, grams: show(i.grams) })) };
     recipeSheet();
+  },
+  openPaste: () => openSheet('Colar lista', html`<form data-form="pasteRecipes" class="stack"><p class="small muted">Escreva o nome da receita e, embaixo, um ingrediente por linha com os gramas. Para várias receitas, repita.</p>
+    <label class="field"><span>Receitas</span><textarea name="text" rows="10" placeholder="Marmita de frango (5 porções)&#10;400 g arroz cozido&#10;500 g frango grelhado">${pastedText}</textarea></label>
+    <p class="error" role="alert"></p><button class="btn block">Conferir</button></form>`, { back: 'openRecipes' }),
+  savePasted: async () => {
+    const rows = pasted.map((r, i) => ({ ...r, id: uuid(), usedAt: Date.now() - i }));
+    await db.recipes.bulkAdd(rows); pasted = []; pastedText = '';
+    await actions.openRecipes();
+    toast(`${plural(rows.length, 'receita salva', 'receitas salvas')}`, async () => { await db.recipes.bulkDelete(rows.map((r) => r.id)); if (document.querySelector('#sheet [data-act=openPaste]')) await actions.openRecipes(); });
   },
   discardRecipe: () => {
     const old = draft; draft = null; save('draftRecipe', null); closeSheet();
@@ -117,6 +130,27 @@ export const actions = {
 };
 
 export const forms = {
+  pasteRecipes: async (d, form) => {
+    pastedText = d.get('text'); const list = parseRecipes(pastedText); const missing = [];
+    if (!list.length) return formError(form, 'Não achei ingredientes com gramas. Escreva, por exemplo: 80 g arroz cozido.');
+    pasted = [];
+    for (const r of list) {
+      const items = [];
+      for (const { query, grams } of r.items) {
+        const f = await matchIngredient(query);
+        if (!f) { missing.push(query); continue; }
+        const { key, name, calories, carbs, fat, protein, fiber = null, sodium = null } = f;
+        items.push({ key, name, calories, carbs, fat, protein, fiber, sodium, grams });
+      }
+      if (items.length) pasted.push({ name: r.name, portions: r.portions, cooked_g: null, items });
+    }
+    if (missing.length) return formError(form, `Não achei na tabela: ${missing.join(', ')}. Troque o nome ou apague a linha.`);
+    openSheet('Conferir', html`${pasted.map((r) => { const s = recipeServing(r); return html`<section><div class="group-head"><h3>${r.name}</h3><b>${n0(s.calories)} kcal</b></div>
+      <p class="small muted">${r.portions > 1 ? `Cada uma das ${n1(r.portions)} porções: ` : ''}C ${n1(s.carbs)} · G ${n1(s.fat)} · P ${n1(s.protein)} g</p>
+      <ul class="small" style="padding:4px 0 0">${r.items.map((i) => html`<li style="display:flex;justify-content:space-between;gap:12px"><span>${i.name}</span><span class="muted">${n1(i.grams)} g</span></li>`)}</ul></section>`; })}
+      <button class="btn block" style="margin-top:20px" data-act="savePasted">Salvar ${plural(pasted.length, 'receita', 'receitas')}</button>
+      <p class="small muted" style="padding-top:8px">Dá para trocar ingredientes e gramas depois, no lápis.</p>`, { back: 'openPaste' });
+  },
   saveRecipe: async (d, form) => {
     const name = draft.name.trim(); const portions = parseNum(draft.portions); const cooked = draft.cooked.trim() ? parseNum(draft.cooked) : null;
     if (!name) return formError(form, 'Dê um nome à receita.');

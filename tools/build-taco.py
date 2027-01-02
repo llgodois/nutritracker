@@ -21,6 +21,7 @@ ALIASES = [
     (r"^Abóbora", "jerimum moranga"), (r"^Porco", "carne suina"), (r"^Frango", "galinha"),
     (r"^Macarrão", "massa espaguete"), (r"^Ovo", "ovos"), (r"^Tangerina", "mexerica bergamota"),
     (r"^Café, infusão", "coado passado filtrado preto sem açúcar"), (r"^Café, pó", "moído"),
+    (r"^Lingüiça, porco", "toscana suína"), (r"coxão mole", "colchão"), (r"coxão duro", "colchão"),
 ]
 
 

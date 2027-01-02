@@ -124,6 +124,15 @@ const loadProducts = () => (products ??= (async () => {
 })().catch((e) => { products = null; throw e; }));
 export const productFoods = async (q) => searchProducts((await loadProducts()).index, q);
 
+// O que se quer dizer quando o nome vem sem detalhe.
+const COMMON = { arroz: 'arroz, tipo 1, cozido', 'feijão': 'feijão, carioca, cozido', feijao: 'feijão, carioca, cozido', frango: 'frango, peito, sem pele, grelhado', 'óleo': 'óleo de soja', oleo: 'óleo de soja', linguiça: 'lingüiça, porco, grelhada' };
+/** Melhor alimento para um ingrediente digitado: nome igual ao da tabela ou o primeiro da busca. Só os contados em gramas. */
+export async function matchIngredient(name) {
+  const all = (await loadTables()).filter((f) => !/^(rede|lanche):/.test(f.key)); const wanted = name.trim().toLowerCase();
+  const common = COMMON[wanted.replace(/ (branco|carioca|cozido)$/, '')] ?? wanted;
+  return all.find((f) => f.name.toLowerCase() === common) ?? searchTaco(all, name)[0] ?? null;
+}
+
 /** Alimento salvo no aparelho. Os das tabelas embutidas são completados com a versão atual (sódio, medidas caseiras). */
 export async function savedFood(key) {
   const row = await db.foods.get(key);

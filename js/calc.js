@@ -227,6 +227,26 @@ export function searchSimilar(list, query) {
   return [];
 }
 
+/** Lê receitas coladas em texto: linha com gramas é ingrediente ("80 g de arroz", "arroz 80g"); outra linha é o nome, com "(3 porções)" opcional. */
+export function parseRecipes(text) {
+  const out = []; const qty = /(\d+(?:[.,]\d+)?)\s*(?:g|gr|gramas?|ml)(?![a-zà-ú])\.?/i;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/^[\s•*–-]+/, '').trim();
+    if (!line) continue;
+    const m = line.match(qty);
+    if (!m) {
+      const p = line.match(/\(?\s*(?:rende\s+)?(\d+(?:[.,]\d+)?)\s*(?:por[çc](?:ões|oes|ão|ao)|marmitas?|fatias?)\s*\)?/i);
+      out.push({ name: (p ? line.replace(p[0], '') : line).replace(/[:\s]+$/, '').trim().slice(0, 80) || 'Receita', portions: Number(p?.[1].replace(',', '.')) || 1, items: [] });
+      continue;
+    }
+    if (!out.length) out.push({ name: 'Receita', portions: 1, items: [] });
+    const name = line.replace(m[0], ' ').replace(/^[\s:,-]*(?:de\s+)?|[\s:,-]+$/gi, '').replace(/\s+/g, ' ');
+    const grams = Number(m[1].replace(',', '.'));
+    if (name && grams > 0) out.at(-1).items.push({ query: name, grams });
+  }
+  return out.filter((r) => r.items.length);
+}
+
 const daysBetween = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 864e5);
 
 /** Peso de tendência: média móvel exponencial, 10% por dia, que considera os dias sem pesagem. */
