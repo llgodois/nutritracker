@@ -103,9 +103,9 @@ export async function findBarcode(code) {
 }
 
 let tables;
-/** Tabelas embutidas de comida brasileira, disponíveis offline. A TACO vem antes por ser de análise própria. */
-const loadTables = () => (tables ??= Promise.all([['data/taco.json', 'TACO, 4ª edição (NEPA/Unicamp)'], ['data/pof.json', 'IBGE, POF 2008-2009']].map(async ([file, source]) =>
-  (await (await fetch(file)).json()).map((f) => ({ ...f, brand: '', source })))).then((t) => t.flat()).catch((e) => { tables = null; throw e; }));
+/** Tabelas embutidas de comida brasileira, disponíveis offline. A ordem desempata a busca: lanches prontos, TACO (análise própria), IBGE. */
+const loadTables = () => (tables ??= Promise.all([['data/lanches.json'], ['data/taco.json', 'TACO, 4ª edição (NEPA/Unicamp)'], ['data/pof.json', 'IBGE, POF 2008-2009']].map(async ([file, source]) =>
+  (await (await fetch(file)).json()).map((f) => ({ brand: '', source, ...f })))).then((t) => t.flat()).catch((e) => { tables = null; throw e; }));
 /** { foods, similar }: similar = true quando só achou alimentos parecidos. */
 export async function tableFoods(q) {
   const all = await loadTables(); const foods = searchTaco(all, q);
@@ -127,7 +127,7 @@ export const productFoods = async (q) => searchProducts((await loadProducts()).i
 /** Alimento salvo no aparelho. Os das tabelas embutidas são completados com a versão atual (sódio, medidas caseiras). */
 export async function savedFood(key) {
   const row = await db.foods.get(key);
-  if (!/^(taco|pof):/.test(key)) return row;
+  if (!/^(taco|pof|lanche|rede):/.test(key)) return row;
   const base = (await loadTables()).find((f) => f.key === key);
   return base ? { ...base, favorite: row?.favorite ?? false } : row;
 }

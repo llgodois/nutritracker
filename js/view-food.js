@@ -135,21 +135,23 @@ export function afterDiary(root) {
 let current = null; // alimento aberto no painel de quantidade
 let target = null; // quem recebe o alimento: null é o diário; a tela de marmita passa { back, label, add }
 export const pickFor = (t) => { target = t; };
-const unitLabel = (m) => (m.measure ? `${n1(m.measure_qty)} × ${m.measure} (${n1(m.quantity_g)} g)` : `${n1(m.quantity_g)} g`);
+const unitLabel = (m) => (m.per_unit ? `${n1(m.measure_qty)} ${m.measure_qty > 1 ? 'unidades' : 'unidade'}` : m.measure ? `${n1(m.measure_qty)} × ${m.measure} (${n1(m.quantity_g)} g)` : `${n1(m.quantity_g)} g`);
 /** Quantidade do formulário em gramas; a unidade escolhida é o índice da medida caseira. */
 function readQty(form) {
-  const qty = parseNum(form.elements.qty.value); const unit = current.measures?.[form.elements.unit?.value];
+  const qty = parseNum(form.elements.qty.value); const unit = current.measures?.[current.per ? 0 : form.elements.unit?.value];
   return { qty, unit, grams: qty === null ? 0 : round1(qty * (unit ? unit[1] : 1)) };
 }
 let shown = new Map(); // resultados na tela, por chave
 let timer; let abort; let searchTurn = 0;
 export const mealDate = () => (location.hash === '#diario' ? state.day : today());
 
+/** Lanche pronto se conta em unidades: a lista e a tela de quantidade partem de 1 unidade. */
+const byUnit = (f) => /^(lanche|rede):/.test(f.key ?? '');
 const foodRow = (f) => {
-  shown.set(f.key, f);
+  shown.set(f.key, f); const v = byUnit(f) ? portion(f, f.measures[0][1]) : f;
   return html`<li><button class="row" data-act="pickFood" data-key="${f.key}"><span class="grow"><span class="title">${f.name}</span>
-  <span class="meta">${f.brand && `${f.brand} · `}C ${n1(f.carbs)} · G ${n1(f.fat)} · P ${n1(f.protein)} g</span></span>
-  ${f.favorite && html`<span class="star" aria-pressed="true" title="Favorito">${icon('star')}</span>`}<span class="right">${n0(f.calories)}<span class="meta">kcal/100 g</span></span></button></li>`;
+  <span class="meta">${f.brand && `${f.brand} · `}C ${n1(v.carbs)} · G ${n1(v.fat)} · P ${n1(v.protein)} g</span></span>
+  ${f.favorite && html`<span class="star" aria-pressed="true" title="Favorito">${icon('star')}</span>`}<span class="right">${n0(v.calories)}<span class="meta">${byUnit(f) ? 'kcal cada' : 'kcal/100 g'}</span></span></button></li>`;
 };
 
 async function showLocal(box, q) {
@@ -157,13 +159,13 @@ async function showLocal(box, q) {
   const [list, table, products] = await Promise.all([localFoods(q),
     ...(q.length > 1 ? [tableFoods(q).catch(() => none), productFoods(q).catch(() => [])] : [none, []])]);
   if (mine !== searchTurn) return 0; // chegou uma busca mais nova
-  const saved = new Set(list.map((f) => f.key)); const isNew = (f) => !saved.has(f.key);
-  const fav = list.filter((f) => f.favorite); const rest = list.filter((f) => !f.favorite);
+  const saved = new Set(list.map((f) => f.key)); const isNew = (f) => !saved.has(f.key); const usable = (f) => !(target && f.per); // receita soma gramas: lanche por unidade não entra
+  const fav = list.filter((f) => f.favorite && usable(f)); const rest = list.filter((f) => !f.favorite && usable(f));
   const group = (title, foods) => foods.length > 0 && html`<h3 style="margin-top:12px">${title}</h3><ul class="list">${foods.map(foodRow)}</ul>`;
-  const base = table.foods.filter(isNew); const goods = products.filter(isNew);
+  const base = table.foods.filter((f) => isNew(f) && usable(f)); const goods = products.filter(isNew);
   box.innerHTML = html`${group('Favoritos', fav)}${group('Recentes', rest)}
     ${table.similar ? html`${group('Produtos', goods)}${group(goods.length || list.length ? 'Parecidos' : `Não achei “${q}”. Parecidos`, base)}`
-      : html`${group('Comida brasileira (TACO e IBGE)', q.length > 2 && goods.length ? base.slice(0, 12) : base)}${group('Produtos', goods)}`}
+      : html`${group('Comidas e lanches', q.length > 2 && goods.length ? base.slice(0, 12) : base)}${group('Produtos', goods)}`}
     ${!list.length && !q && html`<p class="empty">Digite o nome, por exemplo “arroz cozido”, ou o produto e a marca, como “requeijão vigor”. Os alimentos que você usar ficam salvos aqui.</p>`}`;
   return products.length;
 }
@@ -235,14 +237,14 @@ export const changes = {
 
 function foodSheet() {
   const f = current; const m = f.editing;
-  const saved = m?.measure ? f.measures?.findIndex(([l]) => l === m.measure) ?? -1 : -1;
-  const qty = saved >= 0 ? m.measure_qty : m?.quantity_g ?? 100;
+  const saved = m?.measure ? f.measures?.findIndex(([l]) => l === m.measure) ?? -1 : !m && byUnit(f) ? 0 : -1;
+  const qty = saved >= 0 ? m?.measure_qty ?? 1 : m?.quantity_g ?? 100;
   openSheet(f.name, html`<form data-form="saveMeal" class="stack">
-    <div style="display:flex;align-items:center;gap:12px"><p class="grow small muted">${f.brand && html`${f.brand}<br>`}Por 100 g: ${n0(f.calories)} kcal, C ${n1(f.carbs)} g, G ${n1(f.fat)} g, P ${n1(f.protein)} g${f.fiber !== null && f.fiber !== undefined && `, fibras ${n1(f.fiber)} g`}${typeof f.sodium === 'number' && `, sódio ${n0(f.sodium)} mg`}${f.source && html`<br>Fonte: ${f.source}`}${f.source === 'Open Food Facts' && ', cadastro feito por voluntários. Confira com a embalagem.'}${(f.custom || f.source === 'Open Food Facts') && !f.editing && html`<br><button type="button" class="link" data-act="editCustomFood">Corrigir dados</button>`}</p>
+    <div style="display:flex;align-items:center;gap:12px"><p class="grow small muted">${f.brand && html`${f.brand}<br>`}${f.per ? 'Por unidade' : 'Por 100 g'}: ${n0(f.calories)} kcal, C ${n1(f.carbs)} g, G ${n1(f.fat)} g, P ${n1(f.protein)} g${f.fiber !== null && f.fiber !== undefined && `, fibras ${n1(f.fiber)} g`}${typeof f.sodium === 'number' && `, sódio ${n0(f.sodium)} mg`}${f.source && html`<br>Fonte: ${f.source}`}${f.source === 'Open Food Facts' && ', cadastro feito por voluntários. Confira com a embalagem.'}${(f.custom || f.source === 'Open Food Facts') && !f.editing && html`<br><button type="button" class="link" data-act="editCustomFood">Corrigir dados</button>`}</p>
     ${f.key && html`<button type="button" class="icon-btn star" data-act="favorite" aria-pressed="${Boolean(f.favorite)}" aria-label="Favorito">${icon('star')}</button>`}</div>
-    <div class="${f.measures && 'qty-col'}">${field('Quantidade', 'qty', n1(qty).replace(/\./g, ''), { mode: 'decimal', suffix: f.measures ? '' : 'gramas', required: true, auto: true })}
-    ${f.measures && html`<label class="field"><span>Medida</span><select name="unit"><option value="g">gramas</option>${f.measures.map(([l, g], i) => html`<option value="${i}" ${i === saved && html`selected`}>${l} (${n1(g)} g)</option>`)}</select></label>`}</div>
-    <div class="preview" id="preview" aria-live="polite">${preview(m?.quantity_g ?? 100)}</div>
+    <div class="${f.measures && !f.per && 'qty-col'}">${field('Quantidade', 'qty', n1(qty).replace(/\./g, ''), { mode: 'decimal', suffix: f.per ? 'unidades' : f.measures ? '' : 'gramas', required: true, auto: true })}
+    ${f.measures && !f.per && html`<label class="field"><span>Medida</span><select name="unit"><option value="g">gramas</option>${f.measures.map(([l, g], i) => html`<option value="${i}" ${i === saved && html`selected`}>${l} (${n1(g)} g)</option>`)}</select></label>`}</div>
+    <div class="preview" id="preview" aria-live="polite">${preview(m?.quantity_g ?? (byUnit(f) ? f.measures[0][1] : 100))}</div>
     ${!target && select('Refeição', 'meal', MEALS, m?.meal ?? guessMeal())}
     ${f.suspect && html`<p class="small" role="status">Atenção: as calorias deste cadastro não batem com os nutrientes. Confira na embalagem e use “Corrigir dados”.</p>`}
     <p class="error" role="alert"></p>
@@ -371,7 +373,7 @@ export const forms = {
     if (!(g > 0 && g <= 10000)) return formError(form, 'Informe uma quantidade maior que zero, de até 10.000 gramas.');
     const { editing, ...food } = current; const measure = unit ? { measure: unit[0], measure_qty: qty } : { measure: null, measure_qty: null };
     if (target) { if (food.key) await rememberFood(food); target.add(food, g); return; }
-    await db.meals.put({ ...editing, id: editing?.id ?? uuid(), date: editing?.date ?? mealDate(), meal: d.get('meal'), food_name: food.name, food_key: food.key ?? null, quantity_g: g, ...measure, ...portion(food, g) });
+    await db.meals.put({ ...editing, id: editing?.id ?? uuid(), date: editing?.date ?? mealDate(), meal: d.get('meal'), food_name: food.name, food_key: food.key ?? null, quantity_g: g, per_unit: Boolean(food.per), ...measure, ...portion(food, g) });
     if (food.key) await rememberFood(food);
     closeSheet(); await render(); toast(editing ? 'Registro atualizado' : `${food.name} adicionado`);
   },

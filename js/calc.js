@@ -207,7 +207,7 @@ export function searchTaco(list, query, limit = 30) {
   // IBGE atrás da TACO em caso de empate; cru e em pó atrás do pronto, a não ser que a busca peça.
   const rank = (f, name) => (words.includes(stem(name.split(/[^a-z0-9]+/)[0])) ? 0 : name.startsWith(words[0]) ? 2 : 4) + (f.key?.startsWith('pof:') ? 1 : 0) + (/\bpo\b/.test(name) && !words.includes('po') ? 3 : 0) + (/\bcru[as]?\b/.test(name) && !words.includes('cru') ? 1 : 0);
   return list.map((f, i) => [f, i, normalize(f.name)])
-    .filter(([f, , name]) => { const tokens = `${name} ${normalize(f.alt)}`.split(/[^a-z0-9]+/); return words.every((w) => tokens.some((t) => t.startsWith(w))); })
+    .filter(([f, , name]) => { const tokens = `${name} ${normalize(f.alt)}`.split(/[^a-z0-9]+/); return words.every((w) => tokens.some((t) => (w.length > 1 ? t.startsWith(w) : t === w))); })
     .sort((a, b) => rank(a[0], a[2]) - rank(b[0], b[2]) || a[1] - b[1]).slice(0, limit).map(([f]) => f);
 }
 /** Prepara a lista de produtos (milhares) uma vez, para cada tecla da busca ser rápida. */

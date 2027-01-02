@@ -24,7 +24,7 @@ MEASURES = {
     "COLHER DE SOBREMESA": "colher de sobremesa", "COLHER DE CHA": "colher de chá", "POSTA": "posta", "COXA": "coxa", "SOBRECOXA": "sobrecoxa",
     "ESPETINHO": "espetinho", "BARRA": "barra", "LATA (350 ML)": "lata de 350 ml", "GARRAFA (600 ML)": "garrafa de 600 ml",
 }
-ALIASES = [("Nescafé", "café solúvel instantâneo em pó"), ("Café tipo expresso", "espresso"), ("Strogonoff", "estrogonofe"), ("Pão de sal", "francês cacetinho"), ("Aipim", "mandioca macaxeira")]
+ALIASES = [("Cachorro-quente", "hot dog dogão"), ("Nescafé", "café solúvel instantâneo em pó"), ("Café tipo expresso", "espresso"), ("Strogonoff", "estrogonofe"), ("Pão de sal", "francês cacetinho"), ("Aipim", "mandioca macaxeira")]
 
 
 def table(lines, title, columns):

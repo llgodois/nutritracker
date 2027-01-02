@@ -26,6 +26,7 @@ Para instalar no celular o app precisa estar em HTTPS, por exemplo no GitHub Pag
 | `sw.js` | Uso offline. Ao criar um arquivo novo, inclua-o na lista `SHELL` |
 | `data/taco.json` | Gerado por `tools/build-taco.py` a partir da planilha oficial, com medidas caseiras da POF/IBGE ligadas por `tools/medidas.json`. Ficam de fora 5 itens sem valores completos. Para refazer: `python3 tools/build-taco.py <planilha .xls> <pof_medidas_caseiras.csv>` |
 | `data/pof.json` | Gerado por `tools/build-pof.py` a partir do PDF do IBGE: composição e medidas caseiras de mais de 1.800 alimentos |
+| `data/lanches.json` | Gerado por `tools/build-lanches.py`: lanches do McDonald's e do Burger King (tabelas publicadas pelas redes) e hambúrgueres estimados pelos ingredientes |
 | `data/produtos.json` | Gerado por `tools/build-produtos.py`: mais de 22 mil produtos vendidos no Brasil, extraídos do Open Food Facts e filtrados. Base derivada sob a licença ODbL 1.0 |
 | `js/label*.js`, `js/ocr*.js` | Leitura da tabela nutricional por foto, feita no aparelho. Modelos em `vendor/ocr`, gerados por `tools/build-ocr.py` |
 | `data/exercises.json` | Gerado por `npm run build:exercises`; nomes em português em `tools/nomes-pt.json` |
